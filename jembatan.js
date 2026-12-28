@@ -116,9 +116,6 @@ async function bukaKode(k) {
   k = sahK(k); let g = null; if (sambung()) try { const j = await M(() => S.ambilKode(k))(); if (j) { const teks = JSON.stringify(j); await taruh('kode', k, teks); return { teks, luring: null }; } } catch (e) { g = e; }
   const l = await ambil('kode', k); if (l) return { teks: l, luring: g ? g.message : null }; if (g) throw g; throw new Error(sambung() ? `${k} tidak ada di MEGA kantor. Periksa kodenya, atau tanyakan apakah datanya sudah disimpan.` : PET ? `${k} tidak ada di browser ini. Akun pelaksana hanya bisa membuka kode yang disimpan di browser ini.` : `${k} tidak ada di browser ini. Hubungkan MEGA kantor dulu supaya data dari komputer lain bisa dibuka.`);
 }
-// ---------- cetak naskah ----------
-function cetak(isi, judul) { const a = $('article', { className: 'paper', id: 'cetak', innerHTML: isi }), t = document.title; document.body.append(a); document.title = judul; addEventListener('afterprint', () => { a.remove(); document.title = t; }, { once: true }); print(); }
-
 window.aplikasi = {
   pilih: async j => { const [a, m] = PILIH[j]; return daftar(await pilihFile(a, m)); }, jatuh: async F => daftar(F), isi: async p => bytes(cari(p).f),
   lapis: async (p, epsg) => { const { f, iring } = cari(p); return Spasial.baca(f.name, await bytes(f), await Promise.all(iring.map(async x => ({ n: x.name, b: await bytes(x) }))), epsg || null); },
@@ -126,7 +123,6 @@ window.aplikasi = {
   rpbPdf: async (p, isi) => ({ id: await simpanPdf(isi ? new Uint8Array(isi) : await bytes(cari(p).f)) }),
   pdf: { info: async id => Tempel.info(await isiPdf(id)), gambar: gambarPdf, tempel: async ({ id, teks, nama }) => unduh(nama, new Blob([Tempel.tempel(await isiPdf(id), teks)], { type: 'application/pdf' })) },
   bukaPdf: async (id, nama) => { const u = URL.createObjectURL(new Blob([await isiPdf(id)], { type: 'application/pdf' })), d = jendela($('div', { className: 'pdfj' }, $('div', { className: 'jtb' }, $('b', { textContent: nama }), $('button', { textContent: 'Unduh', onclick: async () => unduh(nama, new Blob([await isiPdf(id)])) }), $('button', { textContent: 'Tutup', onclick: () => d.close() })), $('iframe', { src: u, title: nama })), 'min(960px,96vw)'); d.addEventListener('close', () => URL.revokeObjectURL(u)); return true; },
-  naskah: async ({ nama, data }) => ({ file: unduh(nama, data), baru: true, cadangan: null }), cetak,
   salinTeks: (j, ket, t) => { const d = jendela($('div', {}, $('h2', { textContent: j }), $('p', { textContent: ket }), $('textarea', { readOnly: true, value: t, ariaLabel: j }), $('div', { className: 'jtb' }, $('button', { textContent: 'Tutup', onclick: () => d.close() }), $('button', { className: 'main', textContent: 'Salin', onclick: async e => { await navigator.clipboard.writeText(t); e.target.textContent = 'Tersalin'; } })))); },
   space: { info: async () => S.info(), buka: async room => { if (PET) throw new Error('Akun pelaksana hanya bisa memantau.'); return room ? bukaUndangan(room) : bukaMega(); }, ...Object.fromEntries(['daftar', 'rencana', 'terbit', 'siapkan', 'statusPendek', 'folderPendek', 'kemajuan', 'undangan', 'pantau', 'putuskan', 'pesan'].map(n => [n, M((...a) => S[n](...a))])) },
   portal: { daftar: async () => [], tanda: async () => [], kabar: () => {}, tempatKode: async () => sambung() ? { nama: 'MEGA kantor' } : null, simpanKode, bukaKode },

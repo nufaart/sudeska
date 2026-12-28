@@ -72,7 +72,7 @@ const awal = Date.now(); let terakhir = 0, baruV = '', bar = null, proses = fals
 for (const n of ['pointerdown', 'keydown', 'wheel', 'input']) addEventListener(n, () => { terakhir = Date.now(); }, { capture: true, passive: true });
 async function muatUlang(paksa) {
   if (proses || !baruV) return; const c = JSON.parse(sessionStorage.getItem('sudeska_coba') || '{}'); if (!paksa && c.v === baruV && Date.now() - c.t < 120000) return;
-  const luang = document.hidden || !terakhir && Date.now() - awal < 8000 || Date.now() - Math.max(terakhir, awal) > 45000; if (!paksa && (!luang || document.querySelector('dialog[open]'))) return;
+  const luang = document.hidden || !terakhir && Date.now() - awal < 8000 || Date.now() - Math.max(terakhir, awal) > 45000; if (!paksa && (!luang || document.querySelector('dialog[open],.nsk'))) return;
   proses = true; try { if (window.sebelumMuatUlang && !await window.sebelumMuatUlang()) { if (paksa) alert('Simpan dokumen dan selesaikan pekerjaan yang sedang berjalan dulu, lalu coba lagi.'); return; } await fetch(location.href.split('#')[0], { cache: 'reload' }); sessionStorage.setItem('sudeska_coba', JSON.stringify({ v: baruV, t: Date.now() })); location.reload(); } catch { /* sinyal putus: dicoba lagi */ } finally { proses = false; }
 }
 async function periksaVersi() {
