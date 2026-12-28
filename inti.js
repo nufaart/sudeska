@@ -2060,16 +2060,16 @@ const formPetaH=()=>denganSd(()=>formPeta('hasil'),true);
 
 /* ===== halaman penuh di luar alur dokumen: Database, Tentang, dan Edit naskah ===== */
 const LB={on:null},ADM=ap.peran!=='petugas',elL=document.createElement('div'),elK=document.createElement('div');elL.id='lbu';elL.hidden=true;elL.tabIndex=-1;$('pv').after(elL);elK.id='lbp';elK.className='gul';elK.hidden=true;$('op').after(elK);
-const LBN={basis:'Database',tentang:'Tentang',edit:'Edit naskah'};
+const LBN={basis:'Database',tentang:'Tentang',sunting:'Edit naskah'};
 Object.assign(IK,{basis:'<ellipse class="a" cx="12" cy="6" rx="7" ry="3"/><path class="a" d="M5 6v12c0 1.700 3.100 3 7 3s7-1.300 7-3V6M5 12c0 1.700 3.100 3 7 3s7-1.300 7-3"/>',tentang:'<circle class="a" cx="12" cy="12" r="9"/><path class="a" d="M12 11v6M12 7v.5"/>'});
 RT=[...RT,...(ADM?[['basis','Database']]:[]),['tentang','Tentang']];
-function bukaL(k){LB.on=k;if(k!=='edit')rb=k;ui();if(k==='basis')muatDb()}
+function bukaL(k){LB.on=k;if(k!=='sunting')rb=k;ui();if(k==='basis')muatDb()}
 function tutupL(){if(!LB.on)return;LB.on=null;if(LBN[rb])rb=menuT()}
 document.addEventListener('click',e=>{const b=e.target.closest('button')?.dataset;if(!b)return;if(b.rb&&LBN[b.rb]){e.preventDefault();e.stopImmediatePropagation();bukaL(b.rb);$('rt-'+b.rb)?.focus({preventScroll:true});return}
  if('lbtutup'in b){e.stopImmediatePropagation();tutupL();return ui()}
  if(LB.on&&(b.rb||b.vw||b.menu||b.tool||b.lap||b.tutup||['pas','kesel','kwson'].includes(b.nav)||b.do==='reset'||b.do==='sample')){tutupL();setTimeout(()=>ui())}},true);
 {const a=kerangka;kerangka=kl=>{a(kl);const x=LB.on;elL.hidden=!x;elK.hidden=x!=='basis';if(!x)return;for(const i of['map','pv','tabw','body','op','isi'])$(i).hidden=true;$('panel').hidden=x!=='basis';$('pjd').textContent=LBN[x];for(const t of $('vt').querySelectorAll('.on'))t.classList.remove('on');
- $('vt').insertAdjacentHTML('beforeend',`<div class="on"><button aria-current="page">${ik(x==='edit'?'surat':x)}${LBN[x]}</button><button class="tp" data-lbtutup aria-label="Tutup ${LBN[x]}">×</button></div>`);$('vt').lastElementChild.scrollIntoView?.({block:'nearest',inline:'nearest'});if(x==='basis')gambarDb();else if(x==='tentang'&&elL.dataset.k!=='tentang'){elL.innerHTML=isiTentang();elL.dataset.k='tentang'}}}
+ $('vt').insertAdjacentHTML('beforeend',`<div class="on"><button aria-current="page">${ik(x==='sunting'?'surat':x)}${LBN[x]}</button><button class="tp" data-lbtutup aria-label="Tutup ${LBN[x]}">×</button></div>`);$('vt').lastElementChild.scrollIntoView?.({block:'nearest',inline:'nearest'});if(x==='basis')gambarDb();else if(x==='tentang'&&elL.dataset.k!=='tentang'){elL.innerHTML=isiTentang();elL.dataset.k='tentang'}}}
 {const a=pasangProyek;pasangProyek=async r=>{LB.on=null;if(r?.isi)try{const j=JSON.parse(r.isi);if(j.luar&&LBN[j.luar.rb]){j.luar.rb=undefined;r={...r,isi:JSON.stringify(j)}}}catch{/* dilaporkan pembukanya */}return a(r)}}
 
 /* ===== Database perhutanan sosial ===== */
