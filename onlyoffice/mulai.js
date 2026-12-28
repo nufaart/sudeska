@@ -1,0 +1,25 @@
+/* Sudeska: membuka naskah di ONLYOFFICE tanpa server. Dipanggil halaman utama lewat BUKA({bin,nama,simpan}). */
+const W=new Worker('x2t-kerja.js'),tunggu={};let nU=0,MEDIA={},URLM={},buat=null,NAMA='Naskah',ED,saatSimpan=null,bagian={};
+W.onmessage=({data:d})=>{const t=tunggu[d.id];delete tunggu[d.id];d.galat?t.no(Error(d.galat)):t.ok(d)};W.onerror=e=>{for(const k in tunggu){tunggu[k].no(Error(e.message||'Pengubah naskah berhenti.'));delete tunggu[k]}};
+const ubah=o=>new Promise((ok,no)=>{const id=++nU;tunggu[id]={ok,no};W.postMessage({id,...o})}),sdk=()=>document.querySelector('iframe').contentWindow,KUNCI=[160,102,214,32,20,150,71,250,149,105,184,80,176,65,73,72],xorH=b=>{b=new Uint8Array(b);for(let i=0;i<32;i++)b[i]^=KUNCI[i%16];return b},jenisG=n=>({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',gif:'image/gif'}[n.split('.').pop()]||'application/octet-stream');
+const taruhM=(n,b)=>{MEDIA[n]=b;return URLM['media/'+n]=URL.createObjectURL(new Blob([b],{type:jenisG(n)}))};
+window.BERKAS_=new Promise(r=>buat=r);window.TERSIMPAN_=()=>{};window.GAGAL_=e=>window.PESAN&&PESAN(e.message);
+window.UNDUH_=u=>{const a=document.createElement('a');a.href=u;a.download=NAMA+'.'+(akhirU||'docx');document.body.append(a);a.click();a.remove()};let akhirU='';
+const hurufPdf=async()=>{const O={},L=(await(await fetch('fonts/daftar.json')).json());await Promise.all(L.map(async n=>{O[n]=xorH(await(await fetch('fonts/'+n)).arrayBuffer())}));return O};
+/* data cetak PDF menyebut gambar dengan alamat blob: yang tidak dikenal x2t. Tiap alamat (panjang int32, lalu UTF-16) diganti nama berkasnya di folder media */
+let AWALAN='media/';const gantiBlob=b=>{const u=s=>{const o=new Uint8Array(s.length*2);for(let i=0;i<s.length;i++){o[2*i]=s.charCodeAt(i)&255;o[2*i+1]=s.charCodeAt(i)>>8}return o},K=Object.entries(URLM).map(([n,x])=>[u(x),u(AWALAN+n.slice(6))]),v=new DataView(b.buffer,b.byteOffset,b.length),P=[];let a=0;
+ for(let i=4;i<b.length-10;i++){if(b[i]!==98||b[i+1]||b[i+2]!==108||b[i+3]||b[i+4]!==111)continue;const k=K.find(([x])=>v.getUint32(i-4,true)===x.length&&x.every((c,j)=>b[i+j]===c));if(!k)continue;const n=new Uint8Array(4);new DataView(n.buffer).setUint32(0,k[1].length,true);P.push(b.subarray(a,i-4),n,k[1]);a=i+k[0].length;i=a-1}
+ P.push(b.subarray(a));const h=new Uint8Array(P.reduce((t,x)=>t+x.length,0));let q=0;for(const x of P){h.set(x,q);q+=x.length}return h};
+const docy=()=>new TextEncoder().encode(sdk().Asc.editor.asc_nativeGetFile());
+let dasarB=null,pernah=false;window.BEDA=()=>pernah&&sdk().Asc.editor.asc_nativeGetFile()!==dasarB;
+/* DOCX suntingan, atau null kalau tidak ada yang berubah sejak pengambilan terakhir */
+window.SUNTINGAN=async()=>{if(!BEDA())return null;const s=sdk().Asc.editor.asc_nativeGetFile(),h=await DOCX();dasarB=s;return h};
+window.DOCX=async()=>(await ubah({dari:'bin',ke:'docx',bin:docy(),media:MEDIA})).h;
+window.LAYANI_=async(s,d)=>{if(s.k==='fonts')return undefined;
+ if(s.k==='upload'){const b=new Uint8Array(await new Response(d).arrayBuffer()),x=b[0]===0x89?'png':b[0]===0xff?'jpg':b[0]===0x47?'gif':'png',n=`unggah${Date.now()}.${x}`;return JSON.stringify({['media/'+n]:taruhM(n,b)})}
+ const c=JSON.parse(s.q.get('cmd')),b=new Uint8Array(await new Response(d).arrayBuffer()),k=c.savekey||'k'+(++nU);window.CMD_=c;(bagian[k]=bagian[k]||[]).push(b);if(c.savetype===0||c.savetype===1)return JSON.stringify({type:c.c,status:'ok',data:k});
+ const B=new Uint8Array(await new Blob(bagian[k]).arrayBuffer());delete bagian[k];const pdf=c.outputformat===513||c.outputformat===521;let h;
+ if(pdf)h=(await ubah({dari:'bin',ke:'pdf',bin:docy(),pdf:gantiBlob(B),media:MEDIA,huruf:await hurufPdf()})).h;else if(c.outputformat===65)h=(await ubah({dari:'bin',ke:'docx',bin:B,media:MEDIA})).h;else throw Error('Simpan sebagai DOCX atau PDF.');
+ akhirU=pdf?'pdf':'docx';return JSON.stringify({type:c.c,status:'ok',filetype:akhirU,data:URL.createObjectURL(new Blob([h],{type:pdf?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))})};
+window.BUKA=async({bin,nama,simpan,siap,galat,berubah})=>{NAMA=nama||NAMA;const r=await ubah({dari:'docx',ke:'bin',bin});for(const[n,b]of Object.entries(r.M))taruhM(n,b);buat({'Editor.bin':URL.createObjectURL(new Blob([r.h])),...URLM});if(simpan)window.TERSIMPAN_=()=>simpan();window.EV=[];
+ ED=new DocsAPI.DocEditor('ed',{width:'100%',height:'100%',type:'desktop',documentType:'word',document:{title:NAMA+'.docx',fileType:'docx',key:'sudeska'+Date.now(),url:location.origin+'/x.docx',permissions:{edit:true,download:true,print:true,chat:false,comment:true}},editorConfig:{mode:'edit',lang:'id',region:'id-ID',user:{id:'sudeska',name:'Sudeska'},coEditing:{mode:'strict',change:false},customization:{autosave:false,chat:false,help:false,plugins:false,feedback:false,compactHeader:true,unit:'cm'}},events:{onDocumentReady:()=>{EV.push('siap');dasarB=sdk().Asc.editor.asc_nativeGetFile();siap?.()},onDocumentStateChange:e=>{if(e.data){pernah=true;berubah?.()}},onError:e=>{EV.push(e.data);galat?.(e.data?.errorDescription||'Naskah gagal dibuka.')}}})};
