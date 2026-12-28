@@ -1,6 +1,6 @@
 // Pintu masuk. Bagian lain aplikasi baru dimuat setelah akun cocok.
 // Ini situs statis tanpa server, jadi login ini mengatur menu, bukan mengunci kode programnya. Data kantor tetap dikunci oleh MEGA:
-// admin perlu kata sandi MEGA, sedangkan akun petugas hanya membawa tautan baca ke folder ringkasan (SUDESKA_PANTAU).
+// admin perlu kata sandi MEGA, sedangkan akun pelaksana hanya membawa tautan baca ke folder ringkasan (SUDESKA_PANTAU).
 (() => {
 const BAGIAN = ['pustaka/proj4.js', 'pustaka/ol.js', 'pustaka/ukur.js', 'pustaka/fflate.js', 'pustaka/shp.min.js', 'logika.js', 'mega.js', 'tempel.js', 'spasial.js', 'jembatan.js', 'inti.js'];
 const V = document.querySelector('meta[name=versi]').content, SESI = 'sudeska_masuk', KARTU = 'sudeska_akun', HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PUTAR = 600000;
@@ -30,7 +30,7 @@ async function scrypt(p, garam, N = 32768, r = 8) {
 // ---------- akun ----------
 async function admin(email, sandi) { const A = window.ADMIN, h = await scrypt(tk(sandi.normalize('NFC')), dariHex(A.garam)); return hex(await pbkdf(sambung(h, await sari(tk(email))), dariHex(A.garam2), A.putar, 256)) === A.hasil; }
 const kunci = async (email, sandi, garam, untuk) => crypto.subtle.importKey('raw', await pbkdf(tk(sandi.toUpperCase().replace(/[^A-Z0-9]/g, '') + '|' + email), garam, PUTAR, 256), 'AES-GCM', false, [untuk]);
-// Kartu akun petugas: [1][garam 16][iv 12][AES-GCM]. Kata sandinya dibuat acak 60 bit dan dikirim terpisah dari tautannya.
+// Kartu akun pelaksana: [1][garam 16][iv 12][AES-GCM]. Kata sandinya dibuat acak 60 bit dan dikirim terpisah dari tautannya.
 async function buatKartu({ email, nama, rooms }) {
   email = rapi(email); const s = Array.from(acak(12), x => HURUF[x % 32]).join(''), garam = acak(16), iv = acak(12);
   const isi = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await kunci(email, s, garam, 'encrypt'), tk(JSON.stringify({ email, nama, rooms, dibuat: Date.now() }))));
@@ -57,7 +57,7 @@ let salah = 0, tahan = 0;
 async function cocokkan(email, sandi, tetap) {
   const sisa = Math.ceil((tahan - Date.now()) / 1000); if (sisa > 0) throw new Error(`Terlalu banyak percobaan. Coba lagi ${sisa} detik lagi.`);
   email = rapi(email); const a = await petugas(email, sandi) || (await lewatMega(email, sandi, tetap) || await admin(email, sandi) ? { peran: 'admin', email, nama: 'Admin', rooms: [], mega: !!ruangMega, ketMega } : null);
-  if (!a && ketMega && !/kata sandi/.test(ketMega)) throw new Error(ketMega); if (!a) { if (++salah >= 5) { salah = 0; tahan = Date.now() + 30000; } throw new Error('Email atau kata sandi salah. Petugas: buka dulu tautan akun dari kantor di perangkat ini.'); }
+  if (!a && ketMega && !/kata sandi/.test(ketMega)) throw new Error(ketMega); if (!a) { if (++salah >= 5) { salah = 0; tahan = Date.now() + 30000; } throw new Error('Email atau kata sandi salah. Pelaksana: buka dulu tautan akun dari kantor di perangkat ini.'); }
   salah = 0; return a;
 }
 // ---------- membuka aplikasi ----------
@@ -73,7 +73,7 @@ for (const n of ['pointerdown', 'keydown', 'wheel', 'input']) addEventListener(n
 async function muatUlang(paksa) {
   if (proses || !baruV) return; const c = JSON.parse(sessionStorage.getItem('sudeska_coba') || '{}'); if (!paksa && c.v === baruV && Date.now() - c.t < 120000) return;
   const luang = document.hidden || !terakhir && Date.now() - awal < 8000 || Date.now() - Math.max(terakhir, awal) > 45000; if (!paksa && (!luang || document.querySelector('dialog[open]'))) return;
-  proses = true; try { if (window.sebelumMuatUlang && !await window.sebelumMuatUlang()) { if (paksa) alert('Simpan proyek dan selesaikan pekerjaan yang sedang berjalan dulu, lalu coba lagi.'); return; } await fetch(location.href.split('#')[0], { cache: 'reload' }); sessionStorage.setItem('sudeska_coba', JSON.stringify({ v: baruV, t: Date.now() })); location.reload(); } catch { /* sinyal putus: dicoba lagi */ } finally { proses = false; }
+  proses = true; try { if (window.sebelumMuatUlang && !await window.sebelumMuatUlang()) { if (paksa) alert('Simpan dokumen dan selesaikan pekerjaan yang sedang berjalan dulu, lalu coba lagi.'); return; } await fetch(location.href.split('#')[0], { cache: 'reload' }); sessionStorage.setItem('sudeska_coba', JSON.stringify({ v: baruV, t: Date.now() })); location.reload(); } catch { /* sinyal putus: dicoba lagi */ } finally { proses = false; }
 }
 async function periksaVersi() {
   try { const j = await (await fetch('versi.json?t=' + Date.now(), { cache: 'no-store' })).json(); if (!/^[0-9a-f]{12}$/.test(j.v) || j.v === V) return; baruV = j.v; } catch { return; }
