@@ -45,18 +45,26 @@ async function petugas(email, sandi) {
   } catch { /* bukan kartu ini */ }
   return null;
 }
+// Akun admin adalah akun MEGA kantor, jadi login ini sekaligus menyambungkan MEGA. Kalau MEGA tidak bisa dipakai, kata sandi cadangan tetap membuka aplikasi.
+let ruangMega = null, ketMega = ''; const sudah = {};
+const muatB = src => sudah[src] ||= new Promise((ok, g) => { const s = document.createElement('script'); s.src = src + (src.startsWith('pustaka/megajs') ? '' : '?v=' + V); s.onload = ok; s.onerror = () => { delete sudah[src]; g(new Error('Bagian aplikasi tidak terunduh. Periksa jaringan, lalu coba lagi.')); }; document.body.append(s); });
+async function lewatMega(email, sandi, tetap) {
+  ruangMega = null; ketMega = ''; const A = window.ADMIN; if (hex(await pbkdf(tk(email), dariHex(A.garam2), A.putar, 256)) !== A.surel) return false;
+  try { for (const u of ['pustaka/megajs.umd.js', 'logika.js', 'mega.js']) await muatB(u); const S = new SudeskaMega.Space(); await S.masuk({ email, sandi, ingat: true, tetap }); ruangMega = S; return true; }
+  catch (e) { ketMega = e.kode === '2fa' ? 'Akun MEGA ini memakai verifikasi 2 langkah, jadi tidak bisa tersambung otomatis.' : e.message; return false; }
+}
 let salah = 0, tahan = 0;
-async function cocokkan(email, sandi) {
+async function cocokkan(email, sandi, tetap) {
   const sisa = Math.ceil((tahan - Date.now()) / 1000); if (sisa > 0) throw new Error(`Terlalu banyak percobaan. Coba lagi ${sisa} detik lagi.`);
-  email = rapi(email); const a = await petugas(email, sandi) || (await admin(email, sandi) ? { peran: 'admin', email, nama: 'Admin', rooms: [] } : null);
-  if (!a) { if (++salah >= 5) { salah = 0; tahan = Date.now() + 30000; } throw new Error('Email atau kata sandi salah. Petugas: buka dulu tautan akun dari kantor di perangkat ini.'); }
+  email = rapi(email); const a = await petugas(email, sandi) || (await lewatMega(email, sandi, tetap) || await admin(email, sandi) ? { peran: 'admin', email, nama: 'Admin', rooms: [], mega: !!ruangMega, ketMega } : null);
+  if (!a && ketMega && !/kata sandi/.test(ketMega)) throw new Error(ketMega); if (!a) { if (++salah >= 5) { salah = 0; tahan = Date.now() + 30000; } throw new Error('Email atau kata sandi salah. Petugas: buka dulu tautan akun dari kantor di perangkat ini.'); }
   salah = 0; return a;
 }
 // ---------- membuka aplikasi ----------
 async function buka(a) {
-  window.SESI = { ...a, id: hex(await sari(tk(a.email))).slice(0, 12), buatKartu, keluar() { localStorage.removeItem(SESI); sessionStorage.clear(); location.reload(); } };
+  window.SESI = { ...a, space: ruangMega, id: hex(await sari(tk(a.email))).slice(0, 12), buatKartu, keluar() { localStorage.removeItem(SESI); localStorage.removeItem('sudeska_mega'); sessionStorage.clear(); location.reload(); } };
   document.body.classList.remove('terkunci'); document.getElementById('pintu').remove();
-  for (const src of BAGIAN) await new Promise((ok, g) => { const s = document.createElement('script'); s.src = src + '?v=' + V; s.onload = ok; s.onerror = () => g(new Error(src)); document.body.append(s); });
+  for (const src of BAGIAN) await muatB(src);
 }
 // ---------- pembaruan otomatis ----------
 // Versi baru dipasang sendiri saat layar tidak dipakai 45 detik, tab ditinggal, atau halaman baru dibuka. Pekerjaan disimpan dulu.
@@ -77,12 +85,14 @@ const gagalMuat = () => { document.body.textContent = 'Aplikasi gagal dimuat. Pe
 let kini = null; try { kini = JSON.parse(sessionStorage.getItem(SESI) || localStorage.getItem(SESI)); } catch { /* masuk lagi */ }
 const t = /^#akun=([\w-]{60,})$/.exec(location.hash);
 if (t) { localStorage.setItem(KARTU, JSON.stringify([t[1], ...kartu().filter(x => x !== t[1])].slice(0, 8))); history.replaceState(null, '', location.pathname); kini = null; sessionStorage.removeItem(SESI); localStorage.removeItem(SESI); document.getElementById('p-baru').hidden = false; }
-if (kini?.email && ['admin', 'petugas'].includes(kini.peran)) return void buka(kini).catch(gagalMuat);
-const $ = i => document.getElementById(i); $('pintu').hidden = false; fetch('mobile/versi.json', { cache: 'no-cache' }).then(r => r.json()).then(j => { const a = document.createElement('a'); a.href = 'mobile/Sudeska-Mobile.apk'; a.download = ''; a.textContent = 'Unduh APK'; $('p-apk')?.replaceChildren(`Sudeska Mobile untuk Android, versi ${j.nama}. `, a); $('p-apk').hidden = false; }).catch(() => {}); $('p-email').focus();
+// Sesi admin dari versi lama belum tersambung ke MEGA, jadi masuk sekali lagi.
+const ulang = kini?.peran === 'admin' && kini.mega === undefined;
+if (!ulang && kini?.email && ['admin', 'petugas'].includes(kini.peran)) return void buka(kini).catch(gagalMuat);
+const $ = i => document.getElementById(i); $('pintu').hidden = false; fetch('mobile/versi.json', { cache: 'no-cache' }).then(r => r.json()).then(j => { const a = document.createElement('a'); a.href = 'mobile/Sudeska-Mobile.apk'; a.download = ''; a.textContent = 'Unduh APK'; $('p-apk')?.replaceChildren(`Sudeska Mobile untuk Android, versi ${j.nama}. `, a); $('p-apk').hidden = false; }).catch(() => {}); if (ulang) { $('p-email').value = kini.email; $('p-ket').textContent = 'Masuk sekali lagi supaya MEGA kantor tersambung otomatis.'; $('p-sandi').focus(); } else $('p-email').focus();
 $('p-lihat').onchange = e => { $('p-sandi').type = e.target.checked ? 'text' : 'password'; };
 $('p-form').onsubmit = async e => {
   e.preventDefault(); const b = $('p-form').querySelector('button'), k = $('p-ket'); b.disabled = true; b.textContent = 'Memeriksa…'; k.textContent = ''; await new Promise(ok => setTimeout(ok, 30));
-  let a; try { a = await cocokkan($('p-email').value, $('p-sandi').value); } catch (x) { k.textContent = x.message; b.disabled = false; b.textContent = 'Masuk'; $('p-sandi').value = ''; $('p-sandi').focus(); return; }
-  ($('p-tetap').checked ? localStorage : sessionStorage).setItem(SESI, JSON.stringify(a)); buka(a).catch(gagalMuat);
+  let a; try { a = await cocokkan($('p-email').value, $('p-sandi').value, $('p-tetap').checked); } catch (x) { k.textContent = x.message; b.disabled = false; b.textContent = 'Masuk'; $('p-sandi').value = ''; $('p-sandi').focus(); return; }
+  localStorage.removeItem(SESI); sessionStorage.removeItem(SESI); ($('p-tetap').checked ? localStorage : sessionStorage).setItem(SESI, JSON.stringify(a)); buka(a).catch(gagalMuat);
 };
 })();

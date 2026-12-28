@@ -31,19 +31,26 @@ async function segel(nama, email, sandi) {
   return { v: 3, room: nama, kode, link, linkQr: link + '&k=' + kode, sudeska: true, dibuat: Date.now() };
 }
 
+async function bukaSegel(u) {
+  const b = Uint8Array.from(atob(/#u=([\w-]+)/.exec(u.link)[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); if (b[0] !== 3) throw new Error('bentuk lama');
+  const d = await crypto.subtle.importKey('raw', tk(`${u.kode}|${b64(b.slice(13, 22))}`), 'PBKDF2', false, ['deriveKey']), k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: tk('dkpoint-undangan-v2'), iterations: 150000, hash: 'SHA-256' }, d, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(1, 13) }, k, b.slice(22))).split('\u001f');
+}
+
 class Space {
   constructor({ buat, dariSesi } = {}) { Object.assign(this, { st: null, email: '', buat: buat || (o => new mega.Storage(o)), dariSesi: dariSesi || (j => mega.Storage.fromJSON(j)) }); }
-  // Sesi hanya disimpan di tab ini (hilang saat tab ditutup). Kata sandi tidak pernah disimpan.
-  get sesi() { try { return JSON.parse(sessionStorage.getItem(SESI)); } catch { return null; } }
+  // Sesi disimpan di tab ini, atau di browser ini kalau pengguna memilih tetap masuk. Kata sandi hanya diingat di memori halaman, untuk menyegel undangan.
+  #sandi = '';
+  get sesi() { try { return JSON.parse(sessionStorage.getItem(SESI) || localStorage.getItem(SESI)); } catch { return null; } }
   info() { return { terhubung: !!this.st, tersimpan: !this.st && !!this.sesi, email: this.email || this.sesi?.email || '' }; }
-  lupa() { try { this.st?.close?.(); } catch {} this.st = null; this.email = ''; }
-  keluar() { this.lupa(); sessionStorage.removeItem(SESI); }
+  lupa() { try { this.st?.close?.(); } catch {} this.st = null; this.email = ''; this.#sandi = ''; }
+  keluar() { this.lupa(); sessionStorage.removeItem(SESI); localStorage.removeItem(SESI); }
   async buka(o) { const st = this.buat({ ...o, keepalive: false, fetch: ambil }); try { await batas(st.ready, 45000, 'timeout'); return st; } catch (e) { try { st.close?.(); } catch {} throw jelaskan(e); } }
-  async masuk({ email, sandi, kode, ingat }) {
+  async masuk({ email, sandi, kode, ingat, tetap }) {
     email = String(email || '').trim(); if (!email || !sandi) throw new Error('Isi email dan kata sandi MEGA.');
     const st = await this.buka({ email, password: String(sandi), ...(kode ? { secondFactorCode: String(kode).trim() } : {}) });
-    this.keluar(); this.st = st; this.email = email;
-    if (ingat) { const j = st.toJSON(); j.options = {}; sessionStorage.setItem(SESI, JSON.stringify({ email, j })); }
+    this.keluar(); this.st = st; this.email = email; if (!kode) this.#sandi = String(sandi);
+    if (ingat) { const j = st.toJSON(); j.options = {}; (tetap ? localStorage : sessionStorage).setItem(SESI, JSON.stringify({ email, j })); }
     return this.info();
   }
   async sambung() {
@@ -75,7 +82,7 @@ class Space {
     const nm = new Set; for (const t of isi.titik) { if (!t.pal || nm.has(t.pal)) throw new Error(`Nomor titik kosong atau ganda: ${t.pal || '-'}.`); nm.add(t.pal); if (!(Math.abs(t.lat) <= 90 && Math.abs(t.lon) <= 180)) throw new Error(`Koordinat ${t.pal} tidak sah.`); }
     const m = await this.master(true); let f = this.anak(m, nama, true), lama = null;
     // Room kosong sisa penerbitan yang terputus boleh dilanjutkan.
-    if (baru && f && (f.children || []).some(n => n.name !== '_tipe.json')) throw Object.assign(new Error(`Room ${nama} sudah ada di MEGA kantor. Pakai nama lain.`), { kode: 'ada' });
+    if (baru && f && (f.children || []).some(n => !['_tipe.json', '_undangan.json'].includes(n.name))) throw Object.assign(new Error(`Room ${nama} sudah ada di MEGA kantor. Pakai nama lain.`), { kode: 'ada' });
     if (!baru) {
       if (!f) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`);
       lama = await this.baca(f, '_tr_rencana.json');
@@ -86,7 +93,7 @@ class Space {
     const r = { kelonggaranArah: 15, alasan: ALASAN, ...lama, ...isi, project: { ...lama?.project, ...isi.project }, v: 1, versi, terbit: versi, oleh: this.email, terkunci: null, kelompok: [],
       riwayat: [...(lama?.riwayat || []), { versi, ts: versi, oleh: this.email, titik: isi.titik.length, buffer: isi.buffer_m }] };
     try { f ||= await this.st.mkdir({ name: nama, target: m }); } catch (e) { throw jelaskan(e); }
-    if (baru) await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: versi, oleh: this.email });
+    if (!this.anak(f, '_tipe.json')) await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: versi, oleh: this.email });
     await this.tulis(f, '_tr_rencana.json', r);
     return { room: nama, versi };
   }
@@ -136,6 +143,21 @@ class Space {
     if (kode2) throw new Error('Akun dengan verifikasi 2 langkah tidak bisa dipakai HP petugas.');
     const st = await this.buka({ email: this.email, password: String(sandi) }); try { st.close?.(); } catch {}
     const u = await segel(f.name, this.email, String(sandi)); await this.tulis(f, '_undangan.json', u); return { ...u, qr: this.qr(u) };
+  }
+  // Room dan undangan untuk satu Insker. Nama yang sudah dipakai Insker lain diberi angka di belakangnya.
+  async siapkan({ room, id, ada }) {
+    const m = await this.master(true), dasar = normal(room); if (!dasar) throw new Error('Nama room belum diisi.'); let f, nama = dasar;
+    for (let i = 1; ; i++) { if (i > 1) nama = `${dasar.slice(0, 36).trim()} ${i}`; f = this.anak(m, nama, true); if (ada || !f || !f.children?.length || (await this.baca(f, '_tipe.json'))?.insker === id) break; }
+    if (!f && ada) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`);
+    if (!f?.children?.length) { try { f ||= await this.st.mkdir({ name: nama, target: m }); } catch (e) { throw jelaskan(e); } await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: Date.now(), oleh: this.email, insker: id }); }
+    let u = await this.baca(f, '_undangan.json'); if (!(u?.kode && String(u.link).startsWith(URL_HP + '#'))) u = await this.undang(nama, await this.sandiKu(m));
+    return { room: nama, link: u.link, kode: u.kode };
+  }
+  // Setelah halaman dimuat ulang, kata sandi diambil dari undangan lain di akun MEGA yang sama, supaya tidak perlu diketik lagi.
+  async sandiKu(m) {
+    if (this.#sandi) return this.#sandi; const F = (m.children || []).map(d => this.anak(d, '_undangan.json') && d).filter(Boolean).sort((a, b) => (this.anak(b, '_undangan.json').timestamp || 0) - (this.anak(a, '_undangan.json').timestamp || 0));
+    for (const d of F.slice(0, 5)) try { const [, e, s] = await bukaSegel(await this.baca(d, '_undangan.json')); if (s && e.toLowerCase() === this.email.toLowerCase()) return s; } catch { /* undangan bentuk lama */ }
+    throw new Error('Undangan pertama perlu login baru. Keluar, lalu masuk lagi dengan kata sandi MEGA kantor.');
   }
   // ---------- kode RPB dan Insker ----------
   // Satu file per kode di folder SUDESKA_KODE akun MEGA kantor, terpisah dari folder foto petugas.
