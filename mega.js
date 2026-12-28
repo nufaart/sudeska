@@ -127,7 +127,9 @@ class Space {
     for (const t of r.titik) {
       const s = L.statusTitik(g, t.pal), k = g.kunjungan[t.pal] || {}, u = (k.foto || []).find(x => x.id === s.fotoUtama), d = L.keputusanAktif(kep, g, t.pal);
       const c = u ? gbr.filter(x => Math.abs(x.ts - u.waktu) < 3000) : [], th = (c.find(x => samaNama(x.nm, u.oleh)) || (c.length === 1 ? c[0] : null))?.th;
-      titik[t.pal] = { foto: s.jmlFoto, kode: s.kode, alasan: s.alasan, alasanKet: k.alasanKet || '', keputusan: d?.status || '', catatan: d?.catatan || '',
+      const lihatF = f => { const c = gbr.filter(x => Math.abs(x.ts - f.waktu) < 3000), h = (c.find(x => samaNama(x.nm, f.oleh)) || (c.length === 1 ? c[0] : null))?.th; return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(h || '') ? h : ''; };
+      const dk = (k.foto || []).filter(f => f.id !== s.fotoUtama).sort((a, b) => b.waktu - a.waktu).slice(0, 4).map(f => ({ th: lihatF(f), waktu: f.waktu, oleh: String(f.oleh || ''), jarak: f.jarak ?? null }));
+      titik[t.pal] = { foto: s.status === 'terfoto' ? s.jmlFoto : 0, ...(dk.length ? { dukung: dk } : {}), kode: s.kode, alasan: s.alasan, alasanKet: k.alasanKet || '', keputusan: d?.status || '', catatan: d?.catatan || '',
         ...(g.gnss?.[t.pal] ? { gnss: { lat: +g.gnss[t.pal].lat, lon: +g.gnss[t.pal].lon, a: Number.isFinite(g.gnss[t.pal].akurasi) ? g.gnss[t.pal].akurasi : null, w: g.gnss[t.pal].waktu, oleh: String(g.gnss[t.pal].oleh || '') } } : {}),
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }

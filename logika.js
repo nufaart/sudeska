@@ -257,11 +257,10 @@
   function statusTitik(progres, pal) {
     const k = (progres && progres.kunjungan && progres.kunjungan[pal]) || {};
     const foto = (k.foto || []).slice().sort((a, b) => a.waktu - b.waktu);
-    const kode = [];
-    foto.forEach(f => (f.kode || []).forEach(c => { if (!kode.includes(c)) kode.push(c); }));
-    const utama = foto.find(f => !(f.kode || []).length) || foto[0] || null;
+    // Foto utama = foto terakhir yang bukan pendukung. Titik baru selesai kalau foto utamanya ada; foto pendukung tidak dinilai.
+    const utama = foto.filter(f => f.jenis !== 'pendukung').pop() || null, kode = utama ? (utama.kode || []).slice() : [];
     return {
-      status: foto.length ? 'terfoto' : k.alasan ? 'beralasan' : 'belum',
+      status: utama ? 'terfoto' : k.alasan ? 'beralasan' : 'belum',
       jmlFoto: foto.length, kode, fotoUtama: utama ? utama.id : null, alasan: k.alasan || ''
     };
   }
@@ -344,7 +343,7 @@
     if (!d) return null;
     if (d.status === 'minta_ulang') {
       const foto = (gabungan && gabungan.kunjungan && gabungan.kunjungan[pal] && gabungan.kunjungan[pal].foto) || [];
-      if (foto.some(f => f.waktu > d.ts)) return null;
+      if (foto.some(f => f.jenis !== 'pendukung' && f.waktu > d.ts)) return null;
     }
     return d;
   }
@@ -389,7 +388,7 @@
       // daftar: hasil cocokkanGnss. Titik yang diisi ulang memakai koordinat terakhir.
       catatGnss: (room, daftar, berkas) => ubah(room, p => {
         const waktu = Date.now(); p.gnss = p.gnss || {};
-        daftar.forEach(d => { p.gnss[d.pal] = { lat: d.lat, lon: d.lon, akurasi: d.akurasi, berkas: berkas || '', waktu }; });
+        daftar.forEach(d => { p.gnss[d.pal] = { lat: d.lat, lon: d.lon, akurasi: d.akurasi, alat: d.alat || '', berkas: berkas || '', waktu }; });
       }),
       hapusGnss: (room, pal) => ubah(room, p => { if (p.gnss) delete p.gnss[pal]; }),
       pindahFoto: (room, idFoto, dari, ke) => ubah(room, p => {
