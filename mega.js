@@ -32,9 +32,21 @@ async function segel(nama, email, sandi) {
 }
 
 async function bukaSegel(u) {
-  const b = Uint8Array.from(atob(/#u=([\w-]+)/.exec(u.link)[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); if (b[0] !== 3) throw new Error('bentuk lama');
+  const b = Uint8Array.from(atob(/#u=([\w-]+)/.exec(u.panjang || u.link)[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); if (b[0] !== 3) throw new Error('bentuk lama');
   const d = await crypto.subtle.importKey('raw', tk(`${u.kode}|${b64(b.slice(13, 22))}`), 'PBKDF2', false, ['deriveKey']), k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: tk('dkpoint-undangan-v2'), iterations: 150000, hash: 'SHA-256' }, d, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(1, 13) }, k, b.slice(22))).split('\u001f');
+}
+
+// ---------- link pendek ----------
+// https://…/sudeska/i/#<nama>-<6 huruf acak>. Link panjangnya disimpan tersegel di folder SUDESKA_TAUTAN yang bisa dibaca umum; alamat folder itu ada di tautan.json.
+// Kuncinya gabungan 6 huruf acak di link dan kode 5 huruf dari kantor, dan nama berkas hanya memakai bagian <nama>, jadi keduanya tidak bisa ditebak satu per satu dari isi folder.
+const TAUTAN = 'SUDESKA_TAUTAN', URL_PDK = new URL('i/', location.href).href, KECIL = 'abcdefghjkmnpqrstuvwxyz23456789';
+const namaPdk = r => normal(r).toLowerCase().replace(/^penandaan batas /, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28).replace(/-+$/, '') || 'insker';
+const berkasPdk = async n => [...new Uint8Array(await crypto.subtle.digest('SHA-256', tk('sudeska|' + n)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('') + '.json';
+async function segelPdk(link, rahasia, kode) {
+  const iv = acak(12), d = await crypto.subtle.importKey('raw', tk(`${rahasia}|${kode}`), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: tk('sudeska-tautan-v1'), iterations: 1000000, hash: 'SHA-256' }, d, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  return { v: 1, iv: b64(iv), isi: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, tk(link)))) };
 }
 
 class Space {
@@ -142,7 +154,21 @@ class Space {
     const f = await this.room(nama); if (!sandi) throw new Error('Isi kata sandi MEGA.');
     if (kode2) throw new Error('Akun dengan verifikasi 2 langkah tidak bisa dipakai pelaksana.');
     const st = await this.buka({ email: this.email, password: String(sandi) }); try { st.close?.(); } catch {}
-    const u = await segel(f.name, this.email, String(sandi)); await this.tulis(f, '_undangan.json', u); return { ...u, qr: this.qr(u) };
+    const lama = await this.baca(f, '_undangan.json').catch(() => null), u = await this.pendekkan(await segel(f.name, this.email, String(sandi)), lama?.pendek); await this.tulis(await this.room(nama), '_undangan.json', u); return { ...u, qr: this.qr(u) };
+  }
+  // Link pendek baru dipakai kalau folder milik akun ini sudah dicatat di tautan.json; selain itu undangan memakai link panjang.
+  async statusPendek() {
+    if (this.pdk?.aktif) return this.pdk; const r = await fetch('tautan.json', { cache: 'no-cache' }), j = r.ok ? await r.json() : {};
+    await this.master(); const f = this.anak(this.st.root, TAUTAN, true); return this.pdk = { aktif: !!(j.folder && f && await batas(f.link(), 45000, 'timeout') === j.folder) };
+  }
+  async folderPendek() { await this.master(true); try { const f = this.anak(this.st.root, TAUTAN, true) || await this.st.mkdir(TAUTAN); return await batas(f.link(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } }
+  async pendekkan(u, pendek) {
+    try {
+      if (!(await this.statusPendek()).aktif) return u; const f = this.anak(this.st.root, TAUTAN, true), panjang = u.panjang || u.link;
+      if (!pendek) { const n = namaPdk(u.room); let x = n; for (let i = 2; this.anak(f, await berkasPdk(x)); i++) x = `${n}-${i}`; pendek = `${x}-${Array.from(acak(6), v => KECIL[v % KECIL.length]).join('')}`; }
+      await this.tulis(f, await berkasPdk(pendek.slice(0, -7)), await segelPdk(panjang, pendek.slice(-6), u.kode));
+      const link = URL_PDK + '#' + pendek; return { ...u, pendek, panjang, link, linkQr: link + '&k=' + u.kode };
+    } catch { return u; }
   }
   // Room dan undangan untuk satu Insker. Nama yang sudah dipakai Insker lain diberi angka di belakangnya.
   async siapkan({ room, id, ada }) {
@@ -150,7 +176,7 @@ class Space {
     for (let i = 1; ; i++) { if (i > 1) nama = `${dasar.slice(0, 36).trim()} ${i}`; f = this.anak(m, nama, true); if (ada || !f || !f.children?.length || (await this.baca(f, '_tipe.json'))?.insker === id) break; }
     if (!f && ada) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`);
     if (!f?.children?.length) { try { f ||= await this.st.mkdir({ name: nama, target: m }); } catch (e) { throw jelaskan(e); } await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: Date.now(), oleh: this.email, insker: id }); }
-    let u = await this.baca(f, '_undangan.json'); if (!(u?.kode && String(u.link).startsWith(URL_HP + '#'))) u = await this.undang(nama, await this.sandiKu(m));
+    let u = await this.baca(f, '_undangan.json'); if (!(u?.kode && String(u.panjang || u.link).startsWith(URL_HP + '#'))) u = await this.undang(nama, await this.sandiKu(m)); else if (!u.pendek) { const p = await this.pendekkan(u); if (p.pendek) { await this.tulis(this.anak(await this.master(), nama, true), '_undangan.json', p); u = p; } }
     return { room: nama, link: u.link, kode: u.kode };
   }
   // Setelah halaman dimuat ulang, kata sandi diambil dari undangan lain di akun MEGA yang sama, supaya tidak perlu diketik lagi.
@@ -179,6 +205,12 @@ class Baca {
     } catch (e) { if (/kosong|JSON/.test(e.message)) throw new Error('Ringkasan dokumen ini belum ada. Minta kantor menekan Sinkron.'); if (/-9\b|-11\b|-16\b|ENOENT|EACCESS|EBLOCKED/.test(e.message)) throw new Error('Akses ke dokumen ini sudah dicabut. Hubungi kantor.'); throw jelaskan(e); }
   }
   async rencana(nama) { return (await this.ringkas(nama)).rencana; }
+  // Hitungan untuk daftar dokumen: selesai, perlu koreksi, diperiksa kantor, belum dikerjakan.
+  async kemajuan(nama) {
+    const { rencana: r, pantau: p, waktu } = await this.ringkas(nama), A = r.kodeAktif || ['P01', 'P02', 'P03', 'P04', 'P08'], h = { selesai: 0, ulang: 0, periksa: 0, belum: 0, semua: r.titik.length, waktu, kunci: !!p.terkunci };
+    for (const { pal } of r.titik) { const t = p.titik[pal] || {}, k = t.keputusan; h[k === 'minta_ulang' ? 'ulang' : t.foto ? (t.kode || []).some(c => A.includes(c)) && k !== 'wajar' ? 'periksa' : 'selesai' : t.alasan ? k === 'diterima' ? 'selesai' : 'periksa' : 'belum']++; }
+    return h;
+  }
   async pantau(nama) { const j = await this.ringkas(nama); return { ...j.pantau, waktu: j.waktu }; }
 }
 window.SudeskaMega = { Space, Baca, segel };

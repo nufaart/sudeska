@@ -237,3 +237,7 @@ h1,.rule h3,#stl h3,.jd,dl.acu dd,#toast,.ph{font-size:12px}#svg text{font-size:
 .dpr{display:grid;gap:6px;max-height:320px;overflow:auto;margin:10px 0}.dpr button{display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left;min-height:40px}.dpr b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dpr span{flex:none;opacity:.8}
 
 .qrs{width:4cm;height:4cm;image-rendering:pixelated}.qrp{display:block;width:160px;height:160px;margin:4px 0 8px;background:#fff;image-rendering:pixelated}
+
+.lkp{overflow-wrap:anywhere;font-weight:600;max-height:5.6em;overflow:auto}
+.fkc{width:72px;height:54px;object-fit:cover;display:block}
+.nw{white-space:nowrap}
