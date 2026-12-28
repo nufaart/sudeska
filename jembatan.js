@@ -107,6 +107,7 @@ window.aplikasi = {
   portal: { daftar: async () => [], tanda: async () => [], kabar: () => {}, tempatKode: async () => sambung() ? { nama: 'MEGA kantor' } : null, simpanKode, bukaKode },
   peran: AK.peran, akun: { kini: async () => ({ nama: nama(), email: AK.email }), buka: async () => bukaAkun() }, pembaruan: { info: async () => ({ versi: 'web' }), buka: async () => {} },
   proyek: {
+    utama: async () => { await kunciTab; return utama; },
     awal: async () => { await kunciTab; if (!utama) { tanya('Sudeska sudah terbuka di tab lain', 'Tab ini mulai dari proyek kosong dan tidak disimpan otomatis. Simpan proyeknya sebelum menutup tab.', [['ok', 'Mengerti', 1]]); return null; } const j = await ambil('umum', 'otomatis'); if (!j) return null; proyek.nama = j.nama; proyek.gagang = j.gagang || null; return j; },
     otomatis: async (isi, berubah) => { await kunciTab; if (!utama) return false; await taruh('umum', 'otomatis', { isi, berubah: !!berubah, nama: proyek.nama, gagang: proyek.gagang }); return true; },
     simpan: async (teks, saran, sebagai) => {

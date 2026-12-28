@@ -3,7 +3,7 @@
 // admin perlu kata sandi MEGA, sedangkan akun petugas hanya membawa tautan baca ke folder ringkasan (SUDESKA_PANTAU).
 (() => {
 const BAGIAN = ['pustaka/proj4.js', 'pustaka/ol.js', 'pustaka/ukur.js', 'pustaka/fflate.js', 'pustaka/shp.min.js', 'logika.js', 'mega.js', 'tempel.js', 'spasial.js', 'jembatan.js', 'inti.js'];
-const SESI = 'sudeska_masuk', KARTU = 'sudeska_akun', HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PUTAR = 600000;
+const V = document.querySelector('meta[name=versi]').content, SESI = 'sudeska_masuk', KARTU = 'sudeska_akun', HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PUTAR = 600000;
 const tk = t => new TextEncoder().encode(t), rapi = e => String(e || '').trim().toLowerCase(), hex = a => [...new Uint8Array(a)].map(x => x.toString(16).padStart(2, '0')).join(''), dariHex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
 const b64 = a => { let s = ''; for (const x of a) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, db64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), acak = n => crypto.getRandomValues(new Uint8Array(n));
 const sari = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', t)), sambung = (...L) => Uint8Array.from(L.flatMap(x => [...x]));
@@ -56,8 +56,23 @@ async function cocokkan(email, sandi) {
 async function buka(a) {
   window.SESI = { ...a, id: hex(await sari(tk(a.email))).slice(0, 12), buatKartu, keluar() { localStorage.removeItem(SESI); sessionStorage.clear(); location.reload(); } };
   document.body.classList.remove('terkunci'); document.getElementById('pintu').remove();
-  for (const src of BAGIAN) await new Promise((ok, g) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => g(new Error(src)); document.body.append(s); });
+  for (const src of BAGIAN) await new Promise((ok, g) => { const s = document.createElement('script'); s.src = src + '?v=' + V; s.onload = ok; s.onerror = () => g(new Error(src)); document.body.append(s); });
 }
+// ---------- pembaruan otomatis ----------
+// Versi baru dipasang sendiri saat layar tidak dipakai 45 detik, tab ditinggal, atau halaman baru dibuka. Pekerjaan disimpan dulu.
+const awal = Date.now(); let terakhir = 0, baruV = '', bar = null, proses = false;
+for (const n of ['pointerdown', 'keydown', 'wheel', 'input']) addEventListener(n, () => { terakhir = Date.now(); }, { capture: true, passive: true });
+async function muatUlang(paksa) {
+  if (proses || !baruV) return; const c = JSON.parse(sessionStorage.getItem('sudeska_coba') || '{}'); if (!paksa && c.v === baruV && Date.now() - c.t < 120000) return;
+  const luang = document.hidden || !terakhir && Date.now() - awal < 8000 || Date.now() - Math.max(terakhir, awal) > 45000; if (!paksa && (!luang || document.querySelector('dialog[open]'))) return;
+  proses = true; try { if (window.sebelumMuatUlang && !await window.sebelumMuatUlang()) { if (paksa) alert('Simpan proyek dan selesaikan pekerjaan yang sedang berjalan dulu, lalu coba lagi.'); return; } await fetch(location.href.split('#')[0], { cache: 'reload' }); sessionStorage.setItem('sudeska_coba', JSON.stringify({ v: baruV, t: Date.now() })); location.reload(); } catch { /* sinyal putus: dicoba lagi */ } finally { proses = false; }
+}
+async function periksaVersi() {
+  try { const j = await (await fetch('versi.json?t=' + Date.now(), { cache: 'no-store' })).json(); if (!/^[0-9a-f]{12}$/.test(j.v) || j.v === V) return; baruV = j.v; } catch { return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'pbaru'; bar.setAttribute('role', 'status'); const b = document.createElement('button'); b.textContent = 'Perbarui sekarang'; b.onclick = () => muatUlang(true); bar.append('Versi baru siap dan akan dipasang otomatis.', b); document.documentElement.append(bar); }
+  muatUlang();
+}
+periksaVersi(); setInterval(periksaVersi, 300000); setInterval(muatUlang, 5000); addEventListener('online', periksaVersi); document.addEventListener('visibilitychange', () => document.hidden ? muatUlang() : periksaVersi());
 const gagalMuat = () => { document.body.textContent = 'Aplikasi gagal dimuat. Periksa internet, lalu muat ulang halaman.'; };
 let kini = null; try { kini = JSON.parse(sessionStorage.getItem(SESI) || localStorage.getItem(SESI)); } catch { /* masuk lagi */ }
 const t = /^#akun=([\w-]{60,})$/.exec(location.hash);

@@ -1656,6 +1656,8 @@ PERINTAH.space=async()=>{await muatSp();await muatFolK();ui()};
 pdfDok=async k=>{try{ap.cetak(html([...isiN(k),...catN()]),k==='ba'?'REKAP_BA':namaBerkas(DOK[k].n.replace(/ /g,'_')))}catch(e){pesan(e)}};
 /* versi web tidak punya jendela tersendiri untuk foto lama; halaman yang ditutup menyimpan dulu */
 addEventListener('pagehide',()=>{otomatis().catch(()=>{})});
+/* sebelum halaman memuat versi baru: jangan memotong pekerjaan, dan pastikan proyek sudah tersimpan */
+window.sebelumMuatUlang=async()=>{if(!siapP)return true;if(sim||spS||kodeS||draft.length)return false;document.activeElement?.blur?.();await otomatis();return await ap.proyek.utama()||!berubahP&&kosongP()};
 /* ===== akun petugas: Peta, Edit, RPB, dan Supervisi untuk memantau saja ===== */
 if(ap.peran==='petugas'){
  const SDP=['sproj','smon','sba'],sisa=()=>st.sd?.T.length?sdN('belum'):0,tolak=()=>toast('Akun petugas hanya bisa memantau.'),INSV=MENU.insker.filter(Boolean).map(x=>x[0]);
