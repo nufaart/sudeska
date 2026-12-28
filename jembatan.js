@@ -44,6 +44,27 @@ async function buka(f, gagang) {
   proyek.nama = f.name.replace(/\.(sudeska|sumbu)$/i, ''); proyek.gagang = gagang || null; return { isi: j.isi, nama: proyek.nama };
 }
 const JENIS = [{ description: 'Proyek Sudeska', accept: { 'application/octet-stream': ['.sudeska', '.sumbu'] } }], batal = e => { if (e.name === 'AbortError') return null; throw e; };
+// Sepuluh proyek terakhir yang disimpan atau dibuka di browser ini. Salinannya dipakai kalau file aslinya tidak bisa dibaca.
+async function catatPr(isi) {
+  try {
+    const L = await ambil('umum', 'riwayat') || [], lama = L.find(x => x.nama === proyek.nama), id = lama?.id || 'pr-' + Date.now().toString(36); await taruh('umum', id, isi);
+    const B = [{ id, nama: proyek.nama, waktu: Date.now(), gagang: proyek.gagang }, ...L.filter(x => x !== lama)]; for (const x of B.splice(10)) await hapus('umum', x.id); await taruh('umum', 'riwayat', B);
+  } catch { /* penyimpanan penuh: file proyeknya sendiri tetap aman */ }
+}
+async function bukaRiwayat(x) {
+  if (x.gagang) try { if (await x.gagang.requestPermission({ mode: 'read' }) === 'granted') return await buka(await x.gagang.getFile(), x.gagang); } catch { /* file dipindah atau dihapus */ }
+  const isi = await ambil('umum', x.id); if (!isi) throw new Error('Salinan proyek ini sudah tidak ada. Pilih filenya di komputer.'); proyek.nama = x.nama; proyek.gagang = null; return { isi, nama: x.nama };
+}
+const pilihPr = async () => { if (window.showOpenFilePicker) { const L = await showOpenFilePicker({ types: JENIS }).catch(batal); return L ? buka(await L[0].getFile(), L[0]) : null; } const [f] = await pilihFile('.sudeska,.sumbu'); return f ? buka(f) : null; };
+async function dialogPr() {
+  const L = await ambil('umum', 'riwayat').catch(() => null) || []; return new Promise((ok, g) => {
+    const ket = $('p', { className: 'ket' }), jalan = f => async () => { try { const r = await f(); if (r) { hasil = r; d.close(); } } catch (e) { ket.textContent = e.message; ket.className = 'ket salah'; } }; let hasil = null; ket.setAttribute('role', 'alert');
+    const d = jendela($('div', {}, $('h2', { textContent: 'Buka proyek' }), $('p', { textContent: L.length ? 'Proyek terakhir di browser ini:' : 'Belum ada proyek yang disimpan dari browser ini. Pilih file proyek (.sudeska) di komputer Anda, biasanya di folder Downloads.' }),
+      ...(L.length ? [$('div', { className: 'dpr' }, ...L.map(x => $('button', { type: 'button', onclick: jalan(() => bukaRiwayat(x)) }, $('b', { textContent: x.nama }), $('span', { textContent: new Date(x.waktu).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }))))] : []),
+      ket, $('div', { className: 'jtb' }, $('button', { type: 'button', textContent: 'Batal', onclick: () => d.close() }), $('button', { type: 'button', className: 'main', textContent: 'Pilih file di komputer…', onclick: jalan(pilihPr) }))));
+    d.addEventListener('close', () => ok(hasil));
+  });
+}
 // ---------- akun ----------
 const KN = PET ? 'sudeska_nama_' + AK.id : 'sudeska_nama', nama = () => localStorage.getItem(KN) || AK.nama;
 function bukaAkun() {
@@ -103,7 +124,7 @@ window.aplikasi = {
   pdf: { info: async id => Tempel.info(await isiPdf(id)), gambar: gambarPdf, tempel: async ({ id, teks, nama }) => unduh(nama, new Blob([Tempel.tempel(await isiPdf(id), teks)], { type: 'application/pdf' })) },
   bukaPdf: async (id, nama) => { const u = URL.createObjectURL(new Blob([await isiPdf(id)], { type: 'application/pdf' })), d = jendela($('div', { className: 'pdfj' }, $('div', { className: 'jtb' }, $('b', { textContent: nama }), $('button', { textContent: 'Unduh', onclick: async () => unduh(nama, new Blob([await isiPdf(id)])) }), $('button', { textContent: 'Tutup', onclick: () => d.close() })), $('iframe', { src: u, title: nama })), 'min(960px,96vw)'); d.addEventListener('close', () => URL.revokeObjectURL(u)); return true; },
   naskah: async ({ nama, data }) => ({ file: unduh(nama, data), baru: true, cadangan: null }), cetak,
-  space: { info: async () => S.info(), buka: async room => { if (PET) throw new Error('Akun petugas hanya bisa memantau.'); return room ? bukaUndangan(room) : bukaMega(); }, ...Object.fromEntries(['daftar', 'rencana', 'terbit', 'pantau', 'putuskan'].map(n => [n, M((...a) => S[n](...a))])) },
+  space: { info: async () => S.info(), buka: async room => { if (PET) throw new Error('Akun petugas hanya bisa memantau.'); return room ? bukaUndangan(room) : bukaMega(); }, ...Object.fromEntries(['daftar', 'rencana', 'terbit', 'pantau', 'putuskan', 'pesan'].map(n => [n, M((...a) => S[n](...a))])) },
   portal: { daftar: async () => [], tanda: async () => [], kabar: () => {}, tempatKode: async () => sambung() ? { nama: 'MEGA kantor' } : null, simpanKode, bukaKode },
   peran: AK.peran, akun: { kini: async () => ({ nama: nama(), email: AK.email }), buka: async () => bukaAkun() }, pembaruan: { info: async () => ({ versi: 'web' }), buka: async () => {} },
   proyek: {
@@ -115,9 +136,9 @@ window.aplikasi = {
       if (g) try { if (await g.requestPermission({ mode: 'readwrite' }) !== 'granted') g = null; } catch { g = null; }
       if (!g && window.showSaveFilePicker) { g = await showSaveFilePicker({ suggestedName: namaAman(n), types: JENIS }).catch(batal); if (!g) return null; }
       const b = await kemas(teks); let jadi = n; if (g) { const w = await g.createWritable(); await w.write(b); await w.close(); jadi = g.name; } else jadi = unduh(n, b);
-      proyek.gagang = g; proyek.nama = jadi.replace(/\.(sudeska|sumbu)$/i, ''); return { nama: proyek.nama };
+      proyek.gagang = g; proyek.nama = jadi.replace(/\.(sudeska|sumbu)$/i, ''); await catatPr(teks); return { nama: proyek.nama };
     },
-    buka: async () => { if (window.showOpenFilePicker) { const L = await showOpenFilePicker({ types: JENIS }).catch(batal); return L ? buka(await L[0].getFile(), L[0]) : null; } const [f] = await pilihFile('.sudeska,.sumbu'); return f ? buka(f) : null; },
+    buka: async () => { const r = await dialogPr(); if (r) await catatPr(r.isi); return r; },
     lepas: async () => { proyek.nama = proyek.gagang = null; return true; },
     tanya: async () => await tanya(`Simpan perubahan pada ${proyek.nama || 'proyek ini'}?`, 'Perubahan yang tidak disimpan akan hilang.', [['buang', 'Jangan simpan'], ['batal', 'Batal'], ['simpan', 'Simpan', 1]]) || 'batal'
   },

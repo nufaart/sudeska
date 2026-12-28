@@ -78,7 +78,7 @@ let kini = null; try { kini = JSON.parse(sessionStorage.getItem(SESI) || localSt
 const t = /^#akun=([\w-]{60,})$/.exec(location.hash);
 if (t) { localStorage.setItem(KARTU, JSON.stringify([t[1], ...kartu().filter(x => x !== t[1])].slice(0, 8))); history.replaceState(null, '', location.pathname); kini = null; sessionStorage.removeItem(SESI); localStorage.removeItem(SESI); document.getElementById('p-baru').hidden = false; }
 if (kini?.email && ['admin', 'petugas'].includes(kini.peran)) return void buka(kini).catch(gagalMuat);
-const $ = i => document.getElementById(i); $('pintu').hidden = false; $('p-email').focus();
+const $ = i => document.getElementById(i); $('pintu').hidden = false; fetch('mobile/versi.json', { cache: 'no-cache' }).then(r => r.json()).then(j => { const a = document.createElement('a'); a.href = 'mobile/Sudeska-Mobile.apk'; a.download = ''; a.textContent = 'Unduh APK'; $('p-apk')?.replaceChildren(`Sudeska Mobile untuk Android, versi ${j.nama}. `, a); $('p-apk').hidden = false; }).catch(() => {}); $('p-email').focus();
 $('p-lihat').onchange = e => { $('p-sandi').type = e.target.checked ? 'text' : 'password'; };
 $('p-form').onsubmit = async e => {
   e.preventDefault(); const b = $('p-form').querySelector('button'), k = $('p-ket'); b.disabled = true; b.textContent = 'Memeriksa…'; k.textContent = ''; await new Promise(ok => setTimeout(ok, 30));

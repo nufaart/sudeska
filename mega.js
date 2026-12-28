@@ -79,7 +79,7 @@ class Space {
     if (!baru) {
       if (!f) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`);
       lama = await this.baca(f, '_tr_rencana.json');
-      if (lama && lama.versi !== kenal) throw Object.assign(new Error('Rencana di room ini sudah diubah dari MEGA kantor. Buka lagi project itu dari menu Project sebelum menerbitkan.'), { kode: 'beda' });
+      if (lama && lama.versi !== kenal) throw Object.assign(new Error('Rencana di room ini sudah diubah dari MEGA kantor. Buka lagi project itu dari Supervisi, Pemantauan, sebelum menerbitkan.'), { kode: 'beda' });
       if (lama?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA. Buka kuncinya dulu di MEGA kantor.');
     }
     const versi = Math.max(Date.now(), (lama?.versi || 0) + 1);
@@ -112,7 +112,8 @@ class Space {
         ...(g.gnss?.[t.pal] ? { gnss: { lat: +g.gnss[t.pal].lat, lon: +g.gnss[t.pal].lon, a: Number.isFinite(g.gnss[t.pal].akurasi) ? g.gnss[t.pal].akurasi : null, w: g.gnss[t.pal].waktu, oleh: String(g.gnss[t.pal].oleh || '') } } : {}),
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }
-    return { rencana: r, versi: r.versi, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: h.nama || h.id, ts: h.tsSync || 0 })) };
+    const teksP = (p, dari) => ({ id: String(p.id || ''), pal: String(p.pal || ''), teks: String(p.teks || '').slice(0, 500), ts: +p.ts || 0, dari }), pesan = [...(Array.isArray(kep.pesan) ? kep.pesan : []).map(p => teksP(p, '')), ...hp.flatMap(h => (Array.isArray(h.balas) ? h.balas : []).map(p => teksP(p, String(h.nama || h.id))))].filter(p => p.teks).sort((a, b) => a.ts - b.ts).slice(-300);
+    return { rencana: r, versi: r.versi, pesan, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
   }
   async putuskan(nama, pal, status, catatan = '') {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
@@ -120,6 +121,12 @@ class Space {
     const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, a = (k.titik ||= {})[pal];
     k.titik[pal] = { status, catatan, tenggat: '', oleh: this.email, ts: Date.now(), riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] };
     k.diubah = Date.now(); await this.tulis(f, '_tr_keputusan.json', k); return true;
+  }
+  // Pesan kantor ikut di berkas keputusan supaya HP mengambilnya sekaligus. Balasan petugas ada di laporan HP masing-masing.
+  async pesan(nama, { pal = '', teks }) {
+    teks = String(teks || '').trim().slice(0, 500); if (!teks) throw new Error('Pesannya masih kosong.');
+    const f = await this.room(nama), k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, p = { id: 'k' + Date.now().toString(36) + acak(2).join(''), pal: String(pal), teks, ts: Date.now(), oleh: this.email };
+    k.pesan = [...(k.pesan || []), p].slice(-300); k.diubah = p.ts; await this.tulis(f, '_tr_keputusan.json', k); return { id: p.id, pal: p.pal, teks, ts: p.ts, dari: '' };
   }
   qr(u) { try { const q = qrcode(0, 'M'); q.addData(u.linkQr); q.make(); return q.createDataURL(4, 8); } catch { return ''; } }
   async undangan(nama) { const u = await this.baca(await this.room(nama), '_undangan.json'); return u?.link && u.kode ? { ...u, qr: this.qr(u) } : null; }
