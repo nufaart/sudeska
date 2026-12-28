@@ -1169,7 +1169,7 @@ Object.assign(SKODE,{P08:'Arah nomor: nomor pal menghadap ke dalam poligon'});
 const sdAwal1=sdAwal;sdAwal=()=>{const d=sdAwal1();return{...d,kode:{...d.kode,P08:true}}};
 const KDLAIN={P05:'Foto dari galeri',P06:'Lokasi tiruan',P07:'Jam HP tidak cocok'};
 let spI={terhubung:false,tersimpan:false},spL=null,spS='',spN=null;const sambungSp=()=>spI.terhubung||spI.tersimpan;
-const muatSp=async()=>{try{spI=await ap.space.info()}catch{}if(!sambungSp())spL=null;if(diSd())ui()};
+let muatSp=async()=>{try{spI=await ap.space.info()}catch{}if(!sambungSp())spL=null;if(diSd())ui()};
 const roomSaran=n=>String(n||'').replace(/[\\/:*?"<>|\u0000-\u001F]/g,' ').replace(/\s+/g,' ').trim().toUpperCase().slice(0,40);
 /* proyek bisa berganti selama menunggu jaringan, jadi hasilnya dicocokkan lagi dengan tandanya */
 const sdMilik=t=>[diSd()?st:null,ruang.sudeska?.st].find(s=>s?.sd?.tanda===t);
@@ -1656,6 +1656,29 @@ PERINTAH.space=async()=>{await muatSp();await muatFolK();ui()};
 pdfDok=async k=>{try{ap.cetak(html([...isiN(k),...catN()]),k==='ba'?'REKAP_BA':namaBerkas(DOK[k].n.replace(/ /g,'_')))}catch(e){pesan(e)}};
 /* versi web tidak punya jendela tersendiri untuk foto lama; halaman yang ditutup menyimpan dulu */
 addEventListener('pagehide',()=>{otomatis().catch(()=>{})});
+/* ===== akun petugas: Peta, Edit, RPB, dan Supervisi untuk memantau saja ===== */
+if(ap.peran==='petugas'){
+ const SDP=['sproj','smon','sba'],sisa=()=>st.sd?.T.length?sdN('belum'):0,tolak=()=>toast('Akun petugas hanya bisa memantau.'),INSV=MENU.insker.filter(Boolean).map(x=>x[0]);
+ RT=RT.filter(x=>['peta','edit','rpb','sudeska'].includes(x[0]));MENU.sudeska=[['sproj','Project'],['smon','Pemantauan'],['sba','Hasil supervisi']];
+ for(const k of Object.keys(DO))if(/^sd(?!word$|csv$|geo$|tsv$)/.test(k)||['spterbit','spbuka','spundang','spdaftar','spambil'].includes(k))DO[k]=tolak;
+ fileTitik=gnssMasuk=fotoMasuk=async()=>tolak();
+ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.sdt||'alsan'in d||'undang'in d||'up'in d&&diSd()||d.menu==='insker'){e.preventDefault();e.stopImmediatePropagation();tolak()}else if('proom'in d){e.stopImmediatePropagation();bukaPr(d.proom)}},true);
+ const goP=go;go=k=>{if(INSV.includes(k))return toast('Menu Insker hanya untuk admin.');if(SDV.includes(k)&&!SDP.includes(k))k=st.sd?.T.length?'smon':'sproj';if(k==='sba'&&sisa())return toast(`Hasil bisa dibuka setelah semua titik selesai. Masih ada ${sisa()} titik.`);goP(k)};
+ const pindahP=pindah;pindah=m=>pindahP(m==='insker'?'rpb':m);
+ const pasangP=pasangProyek;pasangProyek=async r=>{await pasangP(r);if(menu()==='insker'){pindah('rpb');rb='rpb'}if(SDV.includes(vw)&&!SDP.includes(vw))vw='sproj';ui()};
+ const grupP=grup;grup=t=>{if(t==='peta')return[...grupP('peta'),...grupP('tampilan').filter(g=>['Panel','Susunan'].includes(g[0]))];if(t!=='sudeska')return grupP(t);
+  const x=!diSd()||!st.sd.T.length,b=(k,n,dis,tip)=>({i:IKV[k],n,a:`data-vw="${k}"`,on:vw===k,dis,tip});return[['Project',[b('sproj','Project')]],['Lapangan',[b('smon','Pemantauan',x),{i:'sinkron',n:'Data terbaru',a:'data-do="spsinkron"',dis:x||!!spS}]],['Hasil',[b('sba','Hasil supervisi',x||sisa()>0,sisa()?`Masih ada ${sisa()} titik yang belum selesai`:'')]]]};
+ const jamP=w=>w?new Date(w).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+ const pasangSpP=pasangSp;pasangSp=(s,h)=>{const n=pasangSpP(s,h);if(h.waktu)s.sd.sp.jam=jamP(h.waktu);return n};
+ const bukaPr=room=>kerjaSp('Membuka project…',async()=>{const r=await ap.space.rencana(room),h=await ap.space.pantau(room);if(!diSd())return;bukaRencana(room,r);pasangSp(st,h);st.sd.sp.beda=false;hist=[];redo=[];pick=null;go('smon')});
+ DO.spsinkron=()=>st.sd?.sp?bukaPr(st.sd.sp.room):toast('Pilih project dulu.');
+ const majuP=()=>{const T=st.sd.T,n=T.length-sisa(),p=T.length?Math.round(n/T.length*100):0;return`<p><b>${n} dari ${T.length} titik selesai</b> (${p}%)</p><div class="maju"><i style="width:${p}%"></i></div>`};
+ const pvP=pvSd;pvSd=()=>{if(vw!=='sproj')return pvP();const L=spL||[];return KP('Project yang bisa Anda pantau',L.length?tbh(['Project',''],L.map(r=>[esc(r.nama)+(st.sd.sp?.room===r.nama?' <span class="mut">(terbuka)</span>':''),`<button class="buka" data-proom="${esc(r.nama)}" ${spS?'disabled':''}>Buka</button>`])):'<p class="mut">Belum ada project yang dibagikan ke akun ini. Hubungi kantor.</p>')};
+ const opP=opSd;opSd=()=>{const d=st.sd;if(vw==='sproj')return d.T.length?`<h2>${esc(d.nama)}</h2>${d.lokasi?`<p class="mut">${esc(d.lokasi)}</p>`:''}${majuP()}<div class="stackb"><button class="main" data-vw="smon">Buka pemantauan</button><button data-vw="sba" ${sisa()?'disabled':''}>Hasil supervisi</button></div>`:'<h2>Supervisi</h2><p class="mut">Pilih project untuk melihat progresnya.</p>';
+  if(vw==='sba')return`<h2>Hasil supervisi</h2>${majuP()}<div class="stackb"><button class="main" data-do="sdword">Unduh Word</button><button data-do="sdcsv">Unduh CSV titik</button><button data-do="sdgeo">Unduh GeoJSON titik</button></div>`;return opP()};
+ const panelP=panelSd;panelSd=()=>{panelP();const e=$('body');if(vw!=='smon'||!st.sd.sp)return;for(const b of e.querySelectorAll('[data-sdt],[data-do=sdfoto],[data-do=sdgnss],[data-do=sdkunci],[data-vw=shp],[data-vw=sterbit],[data-vw=stitik],[data-vw=sba],[data-alsan]'))b.remove();const s=e.querySelector('[data-do=spsinkron]'),k=e.querySelector('.stt');if(s)s.textContent='Ambil data terbaru';if(k)k.innerHTML=`<b>${esc(st.sd.nama)}</b><br>Data kantor per ${esc(st.sd.sp.jam||'-')}`;for(const p of e.querySelectorAll('p'))if(/masukkan di sini/.test(p.textContent))p.textContent='Belum ada.';e.insertAdjacentHTML('afterbegin',majuP())};
+ const muatP=muatSp;muatSp=async()=>{spL=await ap.space.daftar();await muatP()};PERINTAH.space();
+}
 if(location.hash==='#uji')window.__uji={pasangProyek,get PT(){return PT},get st(){return st},klikDi:p=>click(X(p)),pilih:i=>choose(i,true),alat:t=>setTool(t),lihat:P=>lihat(P),get pl(){return pl},get vw(){return vw},get LAP(){return LAP},get view(){return view},get ruang(){return ruang},get inbox(){return inbox},get berkasN(){return berkasN},get berubahP(){return berubahP},get FOTO(){return FOTO},get sim(){return sim},set laju(v){laju=v},get peta(){return peta_},get zonaOl(){return zonaOl},go,DO,NAV,file:f=>file(new Berkas(f)),fileRpb:f=>fileRpb(new Berkas(f)),paket:L=>paketRpb(L.map(f=>new Berkas(f))),X:p=>X(p),mp,get draft(){return draft},get atr(){return atr},bukaSimb,isiLap:w=>isiLap(w),peta_K,fileTitik:f=>fileTitik(new Berkas(f)),gnss:L=>gnssMasuk(L.map(f=>new Berkas(f))),tambah:L=>tambahData(L.map(f=>new Berkas(f))),foto:L=>fotoMasuk(L.map(f=>new Berkas(f))),bukaMasuk,periksa:()=>periksa(),ringkas:()=>ringkas(),petaSvg:i=>petaSvg(i),pdf:async i=>[...new Uint8Array(await(await pdf(i)).arrayBuffer())],shp:async()=>{const L=lapis();return[...new Uint8Array(await zip(L.flatMap(shp)).arrayBuffer())]},lapis:()=>lapis(),paket:()=>JSON.stringify(buatPaket()),setView:v=>{Object.assign(view,v);draw()},utm,geo,putar,ukur:(t,P)=>{tool=t;draft=P;const s=ukurT();draft=[];tool='geser';return s},zona,kumpulkan,naskah:k=>NASKAH[k](),teksPeta:()=>$('ket').textContent};
 
 let first=true;const ro=new ResizeObserver(()=>{const r=svg.getBoundingClientRect();if(!r.width)return;W=r.width;H=r.height;if(first){first=false;fit()}else draw()});

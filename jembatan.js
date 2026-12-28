@@ -3,12 +3,13 @@
 (() => {
 const $ = (t, a = {}, ...k) => { const e = Object.assign(document.createElement(t), a); e.append(...k); return e; };
 let perintah = () => {};
+const AK = window.SESI, PET = AK.peran === 'petugas', LACI = PET ? 'sudeska_' + AK.id : 'sudeska'; // tiap akun punya penyimpanan sendiri di browser
 // ---------- penyimpanan browser ----------
-const db = new Promise((ok, g) => { const r = indexedDB.open('sudeska', 1); r.onupgradeneeded = () => { for (const n of ['umum', 'pdf', 'kode']) r.result.createObjectStore(n); }; r.onsuccess = () => ok(r.result); r.onerror = () => g(new Error('Penyimpanan browser tidak bisa dipakai. Matikan mode penyamaran, lalu coba lagi.')); }); db.catch(() => {});
+const db = new Promise((ok, g) => { const r = indexedDB.open(LACI, 1); r.onupgradeneeded = () => { for (const n of ['umum', 'pdf', 'kode']) r.result.createObjectStore(n); }; r.onsuccess = () => ok(r.result); r.onerror = () => g(new Error('Penyimpanan browser tidak bisa dipakai. Matikan mode penyamaran, lalu coba lagi.')); }); db.catch(() => {});
 const kv = async (n, mode, f) => { const t = (await db).transaction(n, mode), r = f(t.objectStore(n)); return new Promise((ok, g) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => g(new Error(t.error?.name === 'QuotaExceededError' ? 'Penyimpanan browser penuh.' : 'Penyimpanan browser gagal ditulis.')); }); };
 const ambil = (n, k) => kv(n, 'readonly', s => s.get(k)), taruh = (n, k, v) => kv(n, 'readwrite', s => s.put(v, k)), hapus = (n, k) => kv(n, 'readwrite', s => s.delete(k));
 // Satu tab saja yang memegang salinan otomatis, supaya dua tab tidak saling menimpa.
-let utama = true; const kunciTab = new Promise(ok => { if (!navigator.locks) return ok(); navigator.locks.request('sudeska-proyek', { ifAvailable: true }, k => { utama = !!k; ok(); return k && new Promise(() => {}); }).catch(() => ok()); });
+let utama = true; const kunciTab = new Promise(ok => { if (!navigator.locks) return ok(); navigator.locks.request(LACI + '-proyek', { ifAvailable: true }, k => { utama = !!k; ok(); return k && new Promise(() => {}); }).catch(() => ok()); });
 // ---------- jendela kecil ----------
 function jendela(isi, lebar) { const d = $('dialog', { className: 'jdl' }, isi); if (lebar) d.style.width = lebar; document.body.append(d); d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => e.stopPropagation()); d.showModal(); return d; }
 function tanya(judul, ket, tombol) { return new Promise(ok => { const b = tombol.map(([k, n, u]) => $('button', { textContent: n, className: u ? 'main' : '', value: k })), d = jendela($('form', { method: 'dialog' }, $('h2', { textContent: judul }), $('p', { textContent: ket }), $('div', { className: 'jtb' }, ...b))); d.addEventListener('close', () => ok(d.returnValue || null)); }); }
@@ -44,11 +45,27 @@ async function buka(f, gagang) {
 }
 const JENIS = [{ description: 'Proyek Sudeska', accept: { 'application/octet-stream': ['.sudeska', '.sumbu'] } }], batal = e => { if (e.name === 'AbortError') return null; throw e; };
 // ---------- akun ----------
-// Belum ada login: yang bisa membuka alamat web ini bisa memakainya. Login kantor dipasang saat digabung dengan web kantor.
-const nama = () => localStorage.getItem('sudeska_nama') || '';
-function bukaAkun() { const [l, i] = isian('Nama Anda', { value: nama(), maxLength: 80 }), d = jendela($('form', { method: 'dialog' }, $('h2', { textContent: 'Profil' }), $('p', { textContent: 'Dipakai sebagai nama penyimpan di kode RPB dan Insker. Disimpan di browser ini saja.' }), l, $('div', { className: 'jtb' }, $('button', { textContent: 'Batal', type: 'button', onclick: () => d.close() }), $('button', { textContent: 'Simpan', className: 'main', value: 'ok' })))); d.addEventListener('close', () => { if (d.returnValue === 'ok') { localStorage.setItem('sudeska_nama', i.value.trim()); perintah('akun'); } }); }
+const KN = PET ? 'sudeska_nama_' + AK.id : 'sudeska_nama', nama = () => localStorage.getItem(KN) || AK.nama;
+function bukaAkun() {
+  const [l, i] = isian('Nama', { value: nama(), maxLength: 80 }), d = jendela($('form', { method: 'dialog' }, $('h2', { textContent: PET ? 'Akun petugas' : 'Akun admin' }), $('p', { textContent: AK.email }), l, $('p', { className: 'mut', textContent: 'Nama dipakai sebagai penyimpan di kode RPB dan Insker.' }),
+    $('div', { className: 'jtb' }, $('button', { type: 'button', textContent: 'Keluar', onclick: () => AK.keluar() }), ...(PET ? [] : [$('button', { type: 'button', textContent: 'Akun petugas…', onclick: () => { d.close(); bukaPetugas(); } })]), $('button', { textContent: 'Tutup', type: 'button', onclick: () => d.close() }), $('button', { textContent: 'Simpan', className: 'main', value: 'ok' }))));
+  d.addEventListener('close', () => { if (d.returnValue === 'ok') { localStorage.setItem(KN, i.value.trim()); perintah('akun'); } });
+}
+const tombolSalin = (n, t) => $('button', { type: 'button', textContent: n, onclick: async e => { await navigator.clipboard.writeText(t); e.target.textContent = 'Tersalin'; setTimeout(() => { e.target.textContent = n; }, 1500); } });
+function bukaPetugas() {
+  if (!sambung()) return void tanya('Hubungkan MEGA kantor dulu', 'Akun petugas memuat tautan baca ke ringkasan project di MEGA kantor.', [['', 'Batal'], ['ya', 'Hubungkan', 1]]).then(v => v === 'ya' && bukaMega());
+  const ket = $('p', { className: 'ket' }), [ln, n] = isian('Nama petugas', { required: true, maxLength: 80 }), [le, e] = isian('Email petugas', { type: 'email', required: true }), dr = $('div', { className: 'dfr' }), tb = $('button', { className: 'main', textContent: 'Buat akun' }); ket.setAttribute('role', 'alert');
+  const pilih = () => [...dr.querySelectorAll('input:checked')].map(x => x.value), tc = $('button', { type: 'button', textContent: 'Cabut akses…', title: 'Semua akun petugas tidak bisa lagi membuka project yang dicentang', onclick: async () => { const L = pilih(); if (!L.length) { ket.className = 'ket salah'; ket.textContent = 'Centang project yang aksesnya dicabut.'; return; } if (await tanya('Cabut akses petugas?', `Semua akun petugas tidak bisa lagi membuka ${L.join(', ')} di web. Yang masih perlu harus dibuatkan akun baru. Sudeska Mobile tidak terpengaruh.`, [['', 'Batal'], ['ya', 'Cabut akses', 1]]) !== 'ya') return; const g = await kirimF(f, ket, 'Mencabut akses…', M(async () => { for (const r of L) await S.cabut(r); })); if (!g) ket.textContent = 'Akses dicabut.'; } });
+  const f = $('form', {}, $('h2', { textContent: 'Akun petugas' }), $('p', { textContent: 'Petugas bisa membuka Peta, Edit, RPB, dan memantau project yang dicentang. Tidak bisa mengubah data di MEGA kantor.' }), ln, le, $('b', { textContent: 'Project yang bisa dipantau' }), dr, ket, $('div', { className: 'jtb' }, tc, $('button', { type: 'button', textContent: 'Tutup', onclick: () => d.close() }), tb));
+  f.onsubmit = async ev => {
+    ev.preventDefault(); const L = pilih(), a = { nama: n.value.trim(), email: e.value.trim() }; let k; if (!L.length) { ket.className = 'ket salah'; ket.textContent = 'Centang paling sedikit satu project.'; return; }
+    if (await kirimF(f, ket, 'Menyiapkan akses baca…', M(async () => { const rooms = []; for (const r of L) rooms.push({ nama: r, link: await S.bagikan(r) }); k = await AK.buatKartu({ ...a, rooms }); }))) return;
+    f.replaceChildren($('h2', { textContent: 'Akun ' + a.nama + ' siap' }), $('p', { textContent: 'Kirim tautan dan kata sandi secara terpisah. Petugas membuka tautannya sekali di tiap perangkat, lalu masuk dengan emailnya.' }), $('b', { textContent: 'Tautan akun' }), $('textarea', { readOnly: true, value: k.link, ariaLabel: 'Tautan akun' }), $('p', {}, 'Kata sandi: ', $('span', { className: 'sandi', textContent: k.sandi })), $('p', { className: 'mut', textContent: 'Kata sandi ini hanya ditampilkan sekali. Kalau hilang, buat akun lagi.' }), $('div', { className: 'jtb' }, tombolSalin('Salin tautan', k.link), tombolSalin('Salin kata sandi', k.sandi), $('button', { type: 'button', className: 'main', textContent: 'Selesai', onclick: () => d.close() })));
+  };
+  const d = jendela(f); kirimF(f, ket, 'Membaca daftar project…', M(async () => { const L = await S.daftar(); dr.replaceChildren(...(L.length ? L.map(r => $('label', { className: 'ck' }, $('input', { type: 'checkbox', value: r.nama }), ' ' + r.nama)) : [$('p', { className: 'mut', textContent: 'Belum ada project Supervisi yang terbit.' })])); }));
+}
 // ---------- MEGA kantor ----------
-const S = new SudeskaMega.Space(), M = f => async (...a) => { await Spasial.muat('pustaka/megajs.umd.js'); await Spasial.muat('pustaka/qrcode.js'); return f(...a); };
+const S = PET ? new SudeskaMega.Baca(AK.rooms) : new SudeskaMega.Space(), M = f => async (...a) => { await Spasial.muat('pustaka/megajs.umd.js'); await Spasial.muat('pustaka/qrcode.js'); return f(...a); };
 async function kirimF(f, ket, t, kerja) { const B = f.querySelectorAll('button,input'); ket.className = 'ket'; ket.textContent = t; for (const b of B) b.disabled = true; try { await kerja(); ket.textContent = ''; } catch (e) { ket.textContent = e.message; ket.className = 'ket salah'; return e; } finally { for (const b of B) b.disabled = false; } }
 function bukaMega() {
   const i = S.info(), ket = $('p', { className: 'ket' }); ket.setAttribute('role', 'alert'); const tutup = $('button', { type: 'button', textContent: 'Tutup', onclick: () => d.close() }); let d;
@@ -65,7 +82,7 @@ function bukaUndangan(room) {
   f.onsubmit = ev => { ev.preventDefault(); kirimF(f, ket, 'Membuat undangan…', M(async () => { tampil(await S.undang(room, s.value)); s.value = ''; })); }; const d = jendela(f); d.classList.add('und'); kirimF(f, ket, 'Membaca undangan…', M(async () => tampil(await S.undangan(room))));
 }
 // ---------- kode RPB dan Insker ----------
-const sahK = k => { k = String(k || '').trim().toUpperCase(); if (!/^(RPB|INS)-[2-9A-HJ-NP-Z]{6}$/.test(k)) throw new Error('Kode tidak dikenali. Contoh kode: RPB-7K3F9Q.'); return k; }, sambung = () => { const i = S.info(); return i.terhubung || i.tersimpan; };
+const sahK = k => { k = String(k || '').trim().toUpperCase(); if (!/^(RPB|INS)-[2-9A-HJ-NP-Z]{6}$/.test(k)) throw new Error('Kode tidak dikenali. Contoh kode: RPB-7K3F9Q.'); return k; }, sambung = () => { if (PET) return false; const i = S.info(); return i.terhubung || i.tersimpan; };
 async function simpanKode(k, teks, dasar) {
   k = sahK(k); await taruh('kode', k, teks); if (!sambung()) return { tempat: null }; const isi = JSON.parse(teks);
   try { const l = await M(() => S.ambilKode(k))(); if (l) { if ((l.revisi ?? -1) !== (dasar || 0) && await tanya(`Ganti ${k} di MEGA kantor?`, `Isinya sudah diubah${l.oleh ? ' oleh ' + l.oleh : ''} sejak terakhir Anda simpan. Kalau diganti, perubahan itu hilang.`, [['', 'Batal'], ['ya', 'Ganti', 1]]) !== 'ya') return null; if (l.revisi >= isi.revisi) isi.revisi = l.revisi + 1; } await taruh('kode', k, JSON.stringify(isi)); await S.kirimKode(k, isi); return { tempat: 'MEGA kantor', revisi: isi.revisi }; }
@@ -73,7 +90,7 @@ async function simpanKode(k, teks, dasar) {
 }
 async function bukaKode(k) {
   k = sahK(k); let g = null; if (sambung()) try { const j = await M(() => S.ambilKode(k))(); if (j) { const teks = JSON.stringify(j); await taruh('kode', k, teks); return { teks, luring: null }; } } catch (e) { g = e; }
-  const l = await ambil('kode', k); if (l) return { teks: l, luring: g ? g.message : null }; if (g) throw g; throw new Error(sambung() ? `${k} tidak ada di MEGA kantor. Periksa kodenya, atau tanyakan apakah datanya sudah disimpan.` : `${k} tidak ada di browser ini. Hubungkan MEGA kantor dulu supaya data dari komputer lain bisa dibuka.`);
+  const l = await ambil('kode', k); if (l) return { teks: l, luring: g ? g.message : null }; if (g) throw g; throw new Error(sambung() ? `${k} tidak ada di MEGA kantor. Periksa kodenya, atau tanyakan apakah datanya sudah disimpan.` : PET ? `${k} tidak ada di browser ini. Akun petugas hanya bisa membuka kode yang disimpan di browser ini.` : `${k} tidak ada di browser ini. Hubungkan MEGA kantor dulu supaya data dari komputer lain bisa dibuka.`);
 }
 // ---------- cetak naskah ----------
 function cetak(isi, judul) { const a = $('article', { className: 'paper', id: 'cetak', innerHTML: isi }), t = document.title; document.body.append(a); document.title = judul; addEventListener('afterprint', () => { a.remove(); document.title = t; }, { once: true }); print(); }
@@ -86,9 +103,9 @@ window.aplikasi = {
   pdf: { info: async id => Tempel.info(await isiPdf(id)), gambar: gambarPdf, tempel: async ({ id, teks, nama }) => unduh(nama, new Blob([Tempel.tempel(await isiPdf(id), teks)], { type: 'application/pdf' })) },
   bukaPdf: async (id, nama) => { const u = URL.createObjectURL(new Blob([await isiPdf(id)], { type: 'application/pdf' })), d = jendela($('div', { className: 'pdfj' }, $('div', { className: 'jtb' }, $('b', { textContent: nama }), $('button', { textContent: 'Unduh', onclick: async () => unduh(nama, new Blob([await isiPdf(id)])) }), $('button', { textContent: 'Tutup', onclick: () => d.close() })), $('iframe', { src: u, title: nama })), 'min(960px,96vw)'); d.addEventListener('close', () => URL.revokeObjectURL(u)); return true; },
   naskah: async ({ nama, data }) => ({ file: unduh(nama, data), baru: true, cadangan: null }), cetak,
-  space: { info: async () => S.info(), buka: async room => room ? bukaUndangan(room) : bukaMega(), ...Object.fromEntries(['daftar', 'rencana', 'terbit', 'pantau', 'putuskan'].map(n => [n, M((...a) => S[n](...a))])) },
+  space: { info: async () => S.info(), buka: async room => { if (PET) throw new Error('Akun petugas hanya bisa memantau.'); return room ? bukaUndangan(room) : bukaMega(); }, ...Object.fromEntries(['daftar', 'rencana', 'terbit', 'pantau', 'putuskan'].map(n => [n, M((...a) => S[n](...a))])) },
   portal: { daftar: async () => [], tanda: async () => [], kabar: () => {}, tempatKode: async () => sambung() ? { nama: 'MEGA kantor' } : null, simpanKode, bukaKode },
-  akun: { kini: async () => ({ nama: nama() || 'Isi nama', email: 'hanya di browser ini' }), buka: async () => bukaAkun() }, pembaruan: { info: async () => ({ versi: 'web' }), buka: async () => {} },
+  peran: AK.peran, akun: { kini: async () => ({ nama: nama(), email: AK.email }), buka: async () => bukaAkun() }, pembaruan: { info: async () => ({ versi: 'web' }), buka: async () => {} },
   proyek: {
     awal: async () => { await kunciTab; if (!utama) { tanya('Sudeska sudah terbuka di tab lain', 'Tab ini mulai dari proyek kosong dan tidak disimpan otomatis. Simpan proyeknya sebelum menutup tab.', [['ok', 'Mengerti', 1]]); return null; } const j = await ambil('umum', 'otomatis'); if (!j) return null; proyek.nama = j.nama; proyek.gagang = j.gagang || null; return j; },
     otomatis: async (isi, berubah) => { await kunciTab; if (!utama) return false; await taruh('umum', 'otomatis', { isi, berubah: !!berubah, nama: proyek.nama, gagang: proyek.gagang }); return true; },

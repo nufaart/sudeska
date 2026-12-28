@@ -2,7 +2,7 @@
 //   DKPOINT_DOKUMENTASI/<ROOM>/_tipe.json, _tr_rencana.json, _tr_keputusan.json, _undangan.json   (ditulis di sini)
 //   DKPOINT_DOKUMENTASI/<ROOM>/_tr_progres_<HP>.json, <PETUGAS>/_indeks.json                      (ditulis HP, hanya dibaca)
 (() => {
-const L = window.TRLogika, MASTER = 'DKPOINT_DOKUMENTASI', KODE = 'SUDESKA_KODE', SESI = 'sudeska_mega', URL_HP = new URL('gabung.html', location.href).href, HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const L = window.TRLogika, MASTER = 'DKPOINT_DOKUMENTASI', KODE = 'SUDESKA_KODE', PANTAU = 'SUDESKA_PANTAU', SESI = 'sudeska_mega', URL_HP = new URL('gabung.html', location.href).href, HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ALASAN = ['Patok hilang', 'Patok tertimbun', 'Longsor / banjir', 'Akses ditolak', 'Tidak aman', 'Patok tidak ditemukan', 'Lainnya'];
 const normal = n => String(n || '').replace(/[\\/:*?"<>|\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 40);
 // Hanya server MEGA yang boleh dihubungi. Isi berkas sudah dienkripsi megajs, dan alamat server berkasnya selalu dipaksa https.
@@ -90,7 +90,14 @@ class Space {
     await this.tulis(f, '_tr_rencana.json', r);
     return { room: nama, versi };
   }
-  async pantau(nama) {
+  // ---------- ringkasan untuk akun petugas ----------
+  // Folder room tidak pernah dibagikan, karena _undangan.json di dalamnya membuka akses penuh ke akun MEGA. Petugas hanya mendapat tautan baca ke folder terpisah berisi ringkasan.json.
+  async folderPantau(nama, buat) { const r = this.st.root, m = this.anak(r, PANTAU, true) || (buat ? await this.st.mkdir(PANTAU) : null); return m && (this.anak(m, normal(nama), true) || (buat ? await m.mkdir(normal(nama)) : null)); }
+  async tulisRingkas(f, nama, r, pantau) { const { oleh, riwayat, ...x } = r; await this.tulis(f, 'ringkasan.json', { v: 1, room: normal(nama), waktu: Date.now(), rencana: { ...x, riwayat: (riwayat || []).map(q => ({ versi: q.versi, ts: q.ts })) }, pantau }); }
+  async pantau(nama) { const h = await this.hitung(nama), { rencana, ...p } = h; try { const f = await this.folderPantau(nama); if (f) await this.tulisRingkas(f, nama, rencana, p); } catch { p.ringkasGagal = true; } return p; }
+  async bagikan(nama) { const { rencana, ...p } = await this.hitung(nama), f = await this.folderPantau(nama, true); try { await this.tulisRingkas(f, nama, rencana, p); return await batas(f.link(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } }
+  async cabut(nama) { await this.master(); const f = await this.folderPantau(nama); if (f) try { await batas(f.unshare(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } return !!f; }
+  async hitung(nama) {
     const f = await this.room(nama), r = await this.baca(f, '_tr_rencana.json'); if (!r) throw new Error('Room ini belum punya rencana supervisi.');
     const kep = await this.baca(f, '_tr_keputusan.json') || { titik: {} }, hp = []; let gagal = 0;
     for (const n of f.children.filter(x => !x.directory && /^_tr_progres_.+\.json$/.test(x.name))) try { const j = await this.baca(f, n.name); if (j?.id) hp.push(j); } catch { gagal++; }
@@ -105,7 +112,7 @@ class Space {
         ...(g.gnss?.[t.pal] ? { gnss: { lat: +g.gnss[t.pal].lat, lon: +g.gnss[t.pal].lon, a: Number.isFinite(g.gnss[t.pal].akurasi) ? g.gnss[t.pal].akurasi : null, w: g.gnss[t.pal].waktu, oleh: String(g.gnss[t.pal].oleh || '') } } : {}),
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }
-    return { versi: r.versi, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: h.nama || h.id, ts: h.tsSync || 0 })) };
+    return { rencana: r, versi: r.versi, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: h.nama || h.id, ts: h.tsSync || 0 })) };
   }
   async putuskan(nama, pal, status, catatan = '') {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
@@ -129,6 +136,22 @@ class Space {
   async ambilKode(k) { const f = await this.folderKode(); return f ? this.baca(f, k + '.json') : null; }
   async kirimKode(k, isi) { await this.tulis(await this.folderKode(true), k + '.json', isi); }
 }
-window.SudeskaMega = { Space, segel };
+// Akun petugas: membaca ringkasan lewat tautan baca, tanpa sambungan ke akun MEGA kantor.
+class Baca {
+  constructor(rooms) { this.rooms = rooms; }
+  info() { return { terhubung: this.rooms.length > 0, tersimpan: false, email: '' }; }
+  daftar() { return this.rooms.map(r => ({ nama: r.nama })); }
+  async ringkas(nama) {
+    const r = this.rooms.find(x => x.nama === nama); if (!r) throw new Error('Project ini tidak dibagikan ke akun Anda.');
+    try {
+      const f = mega.File.fromURL(r.link, { api: new mega.API(false, { fetch: ambil }) }); await batas(f.loadAttributes(), 45000, 'timeout');
+      const n = (f.children || []).filter(x => x.name === 'ringkasan.json').sort((a, b) => b.timestamp - a.timestamp)[0]; if (!n) throw new Error('kosong');
+      const j = JSON.parse(new TextDecoder().decode(await batas(n.downloadBuffer(), 60000, 'timeout'))); if (!Array.isArray(j.rencana?.titik) || !j.pantau?.titik) throw new Error('kosong'); return j;
+    } catch (e) { if (/kosong|JSON/.test(e.message)) throw new Error('Ringkasan project ini belum ada. Minta kantor menekan Sinkron.'); if (/-9\b|-11\b|-16\b|ENOENT|EACCESS|EBLOCKED/.test(e.message)) throw new Error('Akses ke project ini sudah dicabut. Hubungi kantor.'); throw jelaskan(e); }
+  }
+  async rencana(nama) { return (await this.ringkas(nama)).rencana; }
+  async pantau(nama) { const j = await this.ringkas(nama); return { ...j.pantau, waktu: j.waktu }; }
+}
+window.SudeskaMega = { Space, Baca, segel };
 })();
 
