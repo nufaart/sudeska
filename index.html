@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="logo/sudeska.svg">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://server.arcgisonline.com https://tiles.maps.eox.at https://tile.openstreetmap.org; connect-src 'self' blob: data: https://*.mega.co.nz https://*.mega.nz https://*.mega.io; worker-src 'self' blob:; frame-src 'self' blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Sudeska</title>
+<link rel="stylesheet" href="pustaka/ol.css"><link rel="stylesheet" href="layar.css">
+</head><body>
+<header id="judul"><div id="cepat" role="toolbar" aria-label="Akses cepat"></div><h1 id="nmp">Sudeska</h1><div class="kn"><div id="cari"><input type="search" id="cmd" placeholder="Cari perintah atau nomor pal" aria-label="Cari perintah, nomor pal, atau koordinat" autocomplete="off"><div id="cmdl" hidden></div></div></div></header>
+<div id="rt" role="tablist" aria-label="Ribbon"></div><div id="rb" role="toolbar" aria-label="Perintah"></div>
+<div id="kerja">
+<aside id="isi" class="pane" aria-label="Isi"><div class="ph">Isi<button class="x" data-pn="isi" aria-label="Tutup panel Isi">×</button></div><div class="tb"><button data-is="layer">Layer</button><button data-is="tahap">Tahapan</button><button data-is="atur">Setelan</button></div>
+<div id="ly" class="gul"><div class="akar" id="akar"></div><div id="w-lap"></div>
+<div id="w-sd" hidden><div class="ly"><button data-lx aria-expanded="true" aria-label="Simbol titik rencana"></button><label>Titik rencana</label><div class="lg" id="lg-sd"></div></div><div class="ly" id="w-zon"><span></span><label><input type="checkbox" id="l-zon" checked>Zona titik</label></div><div class="ly" id="w-fot"><span></span><label><input type="checkbox" id="l-fot" checked>Lokasi foto</label></div><div class="ly" id="w-jjk"><span></span><label><input type="checkbox" id="l-jjk" checked>Jejak petugas</label></div></div>
+<div class="ly" id="w-ttk"><button data-lx aria-expanded="true" aria-label="Simbol titik batas"></button><label><input type="checkbox" id="l-ttk" checked>Titik batas</label><div class="lg" id="lg-ttk"></div></div>
+<div class="ly" id="w-rua"><button data-lx aria-expanded="true" aria-label="Simbol ruas batas"></button><label><input type="checkbox" id="l-rua" checked>Ruas batas</label><div class="lg" id="lg-rua"></div></div>
+<div class="ly" id="w-asl"><span></span><label><input type="checkbox" id="l-asl" checked>Trase RPB awal</label></div>
+<div class="ly"><button data-lx aria-expanded="true" aria-label="Simbol areal izin lain"></button><label><input type="checkbox" id="l-izn" checked>Areal izin lain</label><div class="lg" id="lg-izn"></div></div>
+<div id="w-dsr"><div class="ly"><span></span><label><input type="checkbox" id="l-jln" checked>Jalan</label></div>
+<div class="ly"><span></span><label><input type="checkbox" id="l-sng" checked>Sungai</label></div>
+<div class="ly"><button data-lx aria-expanded="true" aria-label="Simbol kawasan hutan"></button><label><input type="checkbox" id="l-kws" checked>Kawasan hutan</label><div class="lg"><div><span class="kt" style="--c:#8fcb8a"></span>Hutan Lindung (HL)</div><div><span class="kt" style="--c:#d3ebab"></span>Hutan Produksi Terbatas (HPT)</div><div><span class="kt" style="--c:#fbf0a0"></span>Hutan Produksi (HP)</div><div><span class="kt" style="--c:#fbfbf4"></span>Areal Penggunaan Lain (APL)</div></div></div><div class="ly" id="w-bsm"><span></span><label><input type="checkbox" id="l-bsm" checked><span id="n-bsm">Basemap</span></label></div></div></div>
+<div id="th" class="gul"></div><div id="stl" class="gul" hidden></div><div class="gs" data-geser="ki" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Lebar panel Isi"></div></aside>
+<div id="tengah"><section id="view" class="pane"><nav id="vt" aria-label="Tampilan terbuka"></nav>
+<main id="map"><div id="ol"></div><svg id="svg" role="img" aria-label="Peta areal, kawasan hutan, sungai, dan jalan"><g id="dsr"></g><g id="lap"></g><g id="base"></g><g id="lapl"></g><g id="work"></g><g id="over"></g></svg>
+<div class="float" id="tools" role="toolbar" aria-label="Alat edit"></div>
+<div class="float" id="bar" hidden></div>
+<div class="float" id="zoom"><button id="zin" aria-label="Perbesar">+</button><button id="zout" aria-label="Perkecil">−</button><button id="zfit" aria-label="Lihat seluruh areal" title="Seluruh areal"></button></div>
+<div id="foot"><select id="skl" aria-label="Skala peta"></select><span id="scale"></span><label><input type="checkbox" id="l-snap" checked>Snapping</label><button id="xy" data-nav="kor" title="Ganti format koordinat"></button><span id="hid"></span><span id="plh"></span><span id="ket">Peta dan nama fiktif</span></div></main>
+<div id="pv" hidden></div></section>
+<section id="tabw" class="pane" aria-label="Tabel atribut" hidden><div class="ph"><span id="tjd"></span><button id="tlp" data-lap="tutup" hidden>Tutup tabel layer</button><button data-nav="kesel">Zoom ke pilihan</button><button data-nav="bersih">Hapus pilihan</button><button id="tsl"></button><button class="x" data-pn="tabel" aria-label="Tutup tabel">×</button></div><div id="tab"></div><div id="kaki"></div><div class="gs" data-geser="ba" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Tinggi tabel"></div></section></div>
+<aside id="panel" class="pane" aria-label="Tugas"><div class="ph"><span id="pjd"></span><button class="x" data-pn="tugas" aria-label="Tutup panel tugas">×</button></div><div id="body" class="gul"></div><div id="op" class="gul" hidden></div><div class="gs" data-geser="ka" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Lebar panel tugas"></div></aside>
+</div>
+<input type="file" id="upl" class="vh" tabindex="-1" aria-hidden="true"><input type="file" id="lapf" class="vh" tabindex="-1" aria-hidden="true" multiple>
+<section id="sim" aria-label="Simulasi" hidden></section><div id="bingkai" hidden></div><div id="kur" aria-hidden="true" hidden><svg viewBox="0 0 26 26"><path d="M1 1v19l5-4.500 3.500 8 3.500-1.500-3.500-7.500h7z" fill="#fff" stroke="#111" stroke-width="1.500"/></svg></div>
+<div id="toast" role="status" hidden></div>
+<script src="pustaka/proj4.js"></script><script src="pustaka/ol.js"></script><script src="pustaka/ukur.js"></script><script src="pustaka/fflate.js"></script><script src="pustaka/shp.min.js"></script><script src="logika.js"></script><script src="mega.js"></script><script src="tempel.js"></script><script src="spasial.js"></script><script src="jembatan.js"></script><script src="inti.js"></script>
+</body></html>
