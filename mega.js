@@ -129,18 +129,23 @@ class Space {
       const c = u ? gbr.filter(x => Math.abs(x.ts - u.waktu) < 3000) : [], th = (c.find(x => samaNama(x.nm, u.oleh)) || (c.length === 1 ? c[0] : null))?.th;
       const lihatF = f => { const c = gbr.filter(x => Math.abs(x.ts - f.waktu) < 3000), h = (c.find(x => samaNama(x.nm, f.oleh)) || (c.length === 1 ? c[0] : null))?.th; return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(h || '') ? h : ''; };
       const dk = (k.foto || []).filter(f => f.id !== s.fotoUtama).sort((a, b) => b.waktu - a.waktu).slice(0, 4).map(f => ({ th: lihatF(f), waktu: f.waktu, oleh: String(f.oleh || ''), jarak: f.jarak ?? null }));
-      titik[t.pal] = { foto: s.status === 'terfoto' ? s.jmlFoto : 0, ...(dk.length ? { dukung: dk } : {}), kode: s.kode, alasan: s.alasan, alasanKet: k.alasanKet || '', keputusan: d?.status || '', catatan: d?.catatan || '',
+      const tgk = f => f && { waktu: f.waktu, oleh: String(f.oleh || ''), jarak: f.jarak ?? null, akurasi: f.akurasi ?? null, ket: String(f.ket || ''), th: lihatF(f) };
+      const umpan = L.riwayatUmpan(kep, g, t.pal).map(x => ({ ts: x.ts, sebab: x.sebab, catatan: x.catatan, lama: tgk(x.lama), hasil: x.hasil, tindak: x.tindak && (x.tindak.jenis === 'foto' ? { jenis: 'foto', ...tgk(x.tindak.foto) } : x.tindak) }));
+      // Tindak lanjut berupa alasan menggantikan foto lama sebagai data titik.
+      const akhir = umpan[umpan.length - 1]?.tindak, lewatAlasan = akhir?.jenis === 'alasan' && !(u && u.waktu > akhir.waktu);
+      titik[t.pal] = { ...(umpan.length ? { umpan } : {}), ...(u ? { idFoto: u.id } : {}), foto: s.status === 'terfoto' && !lewatAlasan ? s.jmlFoto : 0, ...(dk.length ? { dukung: dk } : {}), kode: s.kode, alasan: s.alasan, alasanKet: k.alasanKet || '', keputusan: d?.status || '', catatan: d?.catatan || '',
         ...(g.gnss?.[t.pal] ? { gnss: { lat: +g.gnss[t.pal].lat, lon: +g.gnss[t.pal].lon, a: Number.isFinite(g.gnss[t.pal].akurasi) ? g.gnss[t.pal].akurasi : null, w: g.gnss[t.pal].waktu, oleh: String(g.gnss[t.pal].oleh || '') } } : {}),
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }
     const teksP = (p, dari) => ({ id: String(p.id || ''), pal: String(p.pal || ''), teks: String(p.teks || '').slice(0, 500), ts: +p.ts || 0, dari }), pesan = [...(Array.isArray(kep.pesan) ? kep.pesan : []).map(p => teksP(p, '')), ...hp.flatMap(h => (Array.isArray(h.balas) ? h.balas : []).map(p => teksP(p, String(h.nama || h.id))))].filter(p => p.teks).sort((a, b) => a.ts - b.ts).slice(-300);
     return { rencana: r, versi: r.versi, pesan, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
   }
-  async putuskan(nama, pal, status, catatan = '') {
+  async putuskan(nama, pal, status, catatan = '', { sebab = '', foto = '' } = {}) {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
+    if (status === 'minta_ulang' && !sebab) throw new Error('Pilih dulu alasan perbaikannya.');
     const f = await this.room(nama), r = await this.baca(f, '_tr_rencana.json'); if (r?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA.');
     const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, a = (k.titik ||= {})[pal];
-    k.titik[pal] = { status, catatan, tenggat: '', oleh: this.email, ts: Date.now(), riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] };
+    k.titik[pal] = { status, catatan, sebab, foto, tenggat: '', oleh: this.email, ts: Date.now(), riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, sebab: a.sebab || '', foto: a.foto || '', ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] };
     k.diubah = Date.now(); await this.tulis(f, '_tr_keputusan.json', k); return true;
   }
   // Pesan kantor ikut di berkas keputusan supaya HP mengambilnya sekaligus. Balasan pelaksana ada di laporan HP masing-masing.
@@ -210,7 +215,7 @@ class Baca {
   // Hitungan untuk daftar dokumen: selesai, perlu koreksi, diperiksa kantor, belum dikerjakan.
   async kemajuan(nama) {
     const { rencana: r, pantau: p, waktu } = await this.ringkas(nama), A = r.kodeAktif || ['P01', 'P02', 'P03', 'P04', 'P08'], h = { selesai: 0, ulang: 0, periksa: 0, belum: 0, semua: r.titik.length, waktu, kunci: !!p.terkunci };
-    for (const { pal } of r.titik) { const t = p.titik[pal] || {}, k = t.keputusan; h[k === 'minta_ulang' ? 'ulang' : t.foto ? (t.kode || []).some(c => A.includes(c)) && k !== 'wajar' ? 'periksa' : 'selesai' : t.alasan ? k === 'diterima' ? 'selesai' : 'periksa' : 'belum']++; }
+    for (const { pal } of r.titik) { const t = p.titik[pal] || {}, k = t.keputusan; h[k === 'minta_ulang' ? 'ulang' : k === 'tunggu' ? 'periksa' : t.foto ? (t.kode || []).some(c => A.includes(c)) && k !== 'wajar' && !(k === 'diterima' && t.umpan) ? 'periksa' : 'selesai' : t.alasan ? k === 'diterima' ? 'selesai' : 'periksa' : 'belum']++; }
     return h;
   }
   async pantau(nama) { const j = await this.ringkas(nama); return { ...j.pantau, waktu: j.waktu }; }

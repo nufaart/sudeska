@@ -337,15 +337,36 @@
     });
   }
 
-  // Keputusan admin untuk satu titik; "minta_ulang" berakhir begitu ada foto lebih baru dari keputusannya.
+  // Umpan balik admin untuk satu titik. Setiap permintaan perbaikan menjadi satu putaran:
+  // foto sebelumnya, tindak lanjut pelaksana (foto baru atau alasan), lalu hasil pemeriksaan.
+  function riwayatUmpan(keputusan, gabungan, pal) {
+    const d = keputusan && keputusan.titik && keputusan.titik[pal];
+    if (!d) return [];
+    const L = (Array.isArray(d.riwayat) ? d.riwayat : []).concat(d).filter(x => x && x.ts).sort((a, b) => a.ts - b.ts);
+    const k = (gabungan && gabungan.kunjungan && gabungan.kunjungan[pal]) || {};
+    const F = (k.foto || []).filter(f => f.jenis !== 'pendukung').sort((a, b) => a.waktu - b.waktu), O = [];
+    L.forEach((x, i) => {
+      if (x.status !== 'minta_ulang') return;
+      const n = L[i + 1], batas = n ? n.ts : Infinity, dinilai = n && n.foto && F.find(f => f.id === n.foto && f.waktu > x.ts);
+      const f = dinilai || F.filter(f => f.waktu > x.ts && f.waktu <= batas).pop(), aw = k.alasanWaktu || 0, al = k.alasan && aw > x.ts && aw <= batas && (!f || aw > f.waktu);
+      O.push({ ts: x.ts, sebab: x.sebab || '', catatan: x.catatan || '', lama: F.find(f => f.id === x.foto) || F.filter(f => f.waktu <= x.ts).pop() || null,
+        tindak: al ? { jenis: 'alasan', waktu: aw, oleh: k.alasanOleh || '', alasan: k.alasan, ket: k.alasanKet || '' } : f ? { jenis: 'foto', waktu: f.waktu, oleh: f.oleh || '', foto: f } : null,
+        hasil: n ? { status: n.status, ts: n.ts, catatan: n.catatan || '' } : null });
+    });
+    return O;
+  }
+
+  // Keputusan admin untuk satu titik. "minta_ulang" berubah menjadi "tunggu" begitu pelaksana menindaklanjuti,
+  // dan baru selesai setelah admin menerimanya. Foto baru sesudah diterima harus diperiksa lagi.
   function keputusanAktif(keputusan, gabungan, pal) {
     const d = keputusan && keputusan.titik && keputusan.titik[pal];
     if (!d) return null;
-    if (d.status === 'minta_ulang') {
-      const foto = (gabungan && gabungan.kunjungan && gabungan.kunjungan[pal] && gabungan.kunjungan[pal].foto) || [];
-      if (foto.some(f => f.jenis !== 'pendukung' && f.waktu > d.ts)) return null;
-    }
-    return d;
+    const R = riwayatUmpan(keputusan, gabungan, pal), u = R[R.length - 1];
+    if (!u) return d;
+    if (d.status === 'minta_ulang') return u.tindak ? Object.assign({}, d, { status: 'tunggu' }) : d;
+    const k = (gabungan && gabungan.kunjungan && gabungan.kunjungan[pal]) || {}, F = (k.foto || []).filter(f => f.jenis !== 'pendukung').sort((a, b) => a.waktu - b.waktu);
+    const akhir = F[F.length - 1], nilai = F.find(f => f.id === d.foto);
+    return akhir && (nilai ? akhir.waktu > nilai.waktu : akhir.waktu > d.ts) ? Object.assign({}, d, { status: 'tunggu' }) : d;
   }
 
   // Jejak ringkas: satu titik per menit, maks 1500 titik (sekitar satu hari kerja).
@@ -468,6 +489,6 @@
   }
 
   return { jarak, utmKeWgs, bacaCsvRencana, angkaGnss, bacaCsvGnss, bacaGeojsonGnss, cocokkanGnss, JAUH_GNSS, PelacakZona, nilaiFoto, statusTitik, ringkasProgres, buatPenyimpanan, kunciRoom,
-    gabungProgres, titikKelompok, ringkasKelompok, keputusanAktif, tambahJejak, potongSetelahKunci,
+    gabungProgres, titikKelompok, ringkasKelompok, keputusanAktif, riwayatUmpan, tambahJejak, potongSetelahKunci,
     azimut, selisihSudut, zonaArahNomor, nilaiArahNomor, teksVerifikasi, kodeVerifikasi };
 });
