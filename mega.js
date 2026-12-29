@@ -144,7 +144,8 @@ class Space {
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }
     const teksP = (p, dari) => ({ id: String(p.id || ''), pal: String(p.pal || ''), teks: String(p.teks || '').slice(0, 500), ts: +p.ts || 0, dari }), pesan = [...(Array.isArray(kep.pesan) ? kep.pesan : []).map(p => teksP(p, '')), ...hp.flatMap(h => (Array.isArray(h.balas) ? h.balas : []).map(p => teksP(p, String(h.nama || h.id))))].filter(p => p.teks).sort((a, b) => a.ts - b.ts).slice(-300);
-    return { rencana: r, versi: r.versi, pesan, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
+    const desk = Object.fromEntries(Object.entries((await this.baca(f, '_tr_desk.json'))?.titik || {}).map(([k, { oleh, ...x }]) => [k, x]));
+    return { rencana: r, versi: r.versi, pesan, desk, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
   }
   async putuskan(nama, pal, status, catatan = '', { sebab = '', foto = '' } = {}) {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
@@ -153,6 +154,19 @@ class Space {
     const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, a = (k.titik ||= {})[pal];
     k.titik[pal] = { status, catatan, sebab, foto, tenggat: '', oleh: this.email, ts: Date.now(), riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, sebab: a.sebab || '', foto: a.foto || '', ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] };
     k.diubah = Date.now(); await this.tulis(f, '_tr_keputusan.json', k); return true;
+  }
+  // Penilaian desk per titik. Berkasnya terpisah supaya tidak bertabrakan dengan keputusan; per titik yang terakhir diisi yang berlaku.
+  async nilai(nama, L) {
+    const f = await this.room(nama); if ((await this.baca(f, '_tr_rencana.json'))?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA.');
+    const k = await this.baca(f, '_tr_desk.json') || { v: 1, titik: {} }; for (const [pal, n] of Object.entries(L)) if (!(k.titik[pal]?.ts > n.ts)) k.titik[pal] = { v: n.v, c: n.c || '', f: n.f || '', ts: n.ts, oleh: this.email };
+    k.diubah = Date.now(); await this.tulis(f, '_tr_desk.json', k); return true;
+  }
+  // Foto ukuran penuh dicari dari waktu potret dan nama pelaksananya di indeks tiap folder.
+  async fotoAsli(nama, waktu, oleh) {
+    const f = await this.room(nama), C = [], s = x => String(x || '').trim().toLowerCase();
+    for (const d of f.children.filter(x => x.directory)) try { for (const x of (await this.baca(d, '_indeks.json'))?.foto || []) if (x.f && Math.abs(x.ts - waktu) < 3000) C.push([d, x]); } catch {}
+    const c = C.find(([, x]) => s(x.nm) === s(oleh)) || (C.length === 1 ? C[0] : null), n = c && (c[0].children || []).find(x => !x.directory && x.name === c[1].f); if (!n) throw new Error('Foto asli titik ini belum ada di MEGA kantor.');
+    return URL.createObjectURL(new Blob([await batas(n.downloadBuffer(), 90000, 'timeout')], { type: /\.png$/i.test(n.name) ? 'image/png' : 'image/jpeg' }));
   }
   // Pesan kantor ikut di berkas keputusan supaya HP mengambilnya sekaligus. Balasan pelaksana ada di laporan HP masing-masing.
   async pesan(nama, { pal = '', teks }) {
