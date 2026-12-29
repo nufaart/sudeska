@@ -147,12 +147,13 @@ class Space {
     const desk = Object.fromEntries(Object.entries((await this.baca(f, '_tr_desk.json'))?.titik || {}).map(([k, { oleh, ...x }]) => [k, x]));
     return { rencana: r, versi: r.versi, pesan, desk, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
   }
+  // pal boleh satu nomor atau daftar nomor; untuk daftar, foto berisi {nomor: foto}
   async putuskan(nama, pal, status, catatan = '', { sebab = '', foto = '' } = {}) {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
     if (status === 'minta_ulang' && !sebab) throw new Error('Pilih dulu alasan perbaikannya.');
     const f = await this.room(nama), r = await this.baca(f, '_tr_rencana.json'); if (r?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA.');
-    const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, a = (k.titik ||= {})[pal];
-    k.titik[pal] = { status, catatan, sebab, foto, tenggat: '', oleh: this.email, ts: Date.now(), riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, sebab: a.sebab || '', foto: a.foto || '', ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] };
+    const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, T = k.titik ||= {}, ts = Date.now();
+    for (const p of [].concat(pal)) { const a = T[p]; T[p] = { status, catatan, sebab, foto: typeof foto === 'object' ? foto[p] || '' : foto, tenggat: '', oleh: this.email, ts, riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, sebab: a.sebab || '', foto: a.foto || '', ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] }; }
     k.diubah = Date.now(); await this.tulis(f, '_tr_keputusan.json', k); return true;
   }
   // Penilaian desk per titik. Berkasnya terpisah supaya tidak bertabrakan dengan keputusan; per titik yang terakhir diisi yang berlaku.
