@@ -112,7 +112,13 @@ class Space {
   // ---------- ringkasan untuk akun pelaksana ----------
   // Folder room tidak pernah dibagikan, karena _undangan.json di dalamnya membuka akses penuh ke akun MEGA. Pelaksana hanya mendapat tautan baca ke folder terpisah berisi ringkasan.json.
   async folderPantau(nama, buat) { const r = this.st.root, m = this.anak(r, PANTAU, true) || (buat ? await this.st.mkdir(PANTAU) : null); return m && (this.anak(m, normal(nama), true) || (buat ? await m.mkdir(normal(nama)) : null)); }
-  async tulisRingkas(f, nama, r, pantau) { const { oleh, riwayat, ...x } = r; await this.tulis(f, 'ringkasan.json', { v: 1, room: normal(nama), waktu: Date.now(), rencana: { ...x, riwayat: (riwayat || []).map(q => ({ versi: q.versi, ts: q.ts })) }, pantau }); }
+  async tulisRingkas(f, nama, r, pantau) { const { oleh, riwayat, ...x } = r; await this.tulis(f, 'ringkasan.json', { v: 1, room: normal(nama), waktu: Date.now(), rencana: { ...x, riwayat: (riwayat || []).map(q => ({ versi: q.versi, ts: q.ts })) }, pantau }); try { await this.sebarReferensi(f); } catch { /* dicoba lagi saat sinkron berikutnya */ } }
+  // Referensi naskah untuk pelaksana: hanya naskah RPB dan dasar peraturan, ditulis ulang kalau isinya berubah.
+  async sebarReferensi(f) {
+    const r = this.anak(this.st.root, KODE, true), j = r && await this.baca(r, '_referensi.json'); if (!j) return;
+    const L = (j.L || []).filter(x => ['surat', 'dasar'].includes(x.k) && !x.hapus), w = Math.max(0, ...(j.L || []).map(x => +x.ubah || 0)), n = `referensi-${w}.json`; if (this.anak(f, n)) return;
+    await this.tulis(f, n, { v: 1, L }); for (const x of (f.children || []).filter(x => !x.directory && /^referensi-\d+\.json$/.test(x.name) && x.name !== n)) try { await x.delete(true); } catch {}
+  }
   async pantau(nama) { const h = await this.hitung(nama), { rencana, ...p } = h; try { const f = await this.folderPantau(nama); if (f) await this.tulisRingkas(f, nama, rencana, p); } catch { p.ringkasGagal = true; } return p; }
   async bagikan(nama) { const { rencana, ...p } = await this.hitung(nama), f = await this.folderPantau(nama, true); try { await this.tulisRingkas(f, nama, rencana, p); return await batas(f.link(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } }
   async cabut(nama) { await this.master(); const f = await this.folderPantau(nama); if (f) try { await batas(f.unshare(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } return !!f; }
@@ -212,6 +218,10 @@ class Baca {
     } catch (e) { if (/kosong|JSON/.test(e.message)) throw new Error('Ringkasan dokumen ini belum ada. Minta kantor menekan Sinkron.'); if (/-9\b|-11\b|-16\b|ENOENT|EACCESS|EBLOCKED/.test(e.message)) throw new Error('Akses ke dokumen ini sudah dicabut. Hubungi kantor.'); throw jelaskan(e); }
   }
   async rencana(nama) { return (await this.ringkas(nama)).rencana; }
+  async referensi() {
+    let baru = null; for (const r of this.rooms) try { const f = mega.File.fromURL(r.link, { api: new mega.API(false, { fetch: ambil }) }); await batas(f.loadAttributes(), 45000, 'timeout'); for (const n of f.children || []) { const m = /^referensi-(\d+)\.json$/.exec(n.name || ''); if (m && (!baru || +m[1] > baru.w)) baru = { w: +m[1], n }; } } catch { /* room lain masih bisa dipakai */ }
+    return baru ? JSON.parse(new TextDecoder().decode(await batas(baru.n.downloadBuffer(), 60000, 'timeout'))).L : null;
+  }
   // Hitungan untuk daftar dokumen: selesai, perlu koreksi, diperiksa kantor, belum dikerjakan.
   async kemajuan(nama) {
     const { rencana: r, pantau: p, waktu } = await this.ringkas(nama), A = r.kodeAktif || ['P01', 'P02', 'P03', 'P04', 'P08'], h = { selesai: 0, ulang: 0, periksa: 0, belum: 0, semua: r.titik.length, waktu, kunci: !!p.terkunci };
