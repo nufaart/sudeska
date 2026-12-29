@@ -120,5 +120,22 @@ function tempel(b, teks) {
   }
   tambah(`startxref\n${letak}\n%%EOF\n`); return Buffer.concat(O);
 }
-window.Tempel = { info: b => info(Buffer.from(b)), tempel: (b, t) => tempel(Buffer.from(b), t) };
+// Menggabungkan beberapa PDF. Hanya objek yang dipakai halamannya yang disalin; isi yang belum dikempiskan dikempiskan.
+function gabung(L) {
+  const O = [], letak = []; let n = 0; const tambah = s => { const x = typeof s === 'string' ? Buffer.from(s) : s; O.push(x); n += x.length; };
+  tambah('%PDF-1.5\n%\xe2\xe3\xcf\xd3\n'); let no = 3; const kids = [], polos = [];
+  const objek = (o, v, isi) => { if (!isi) { polos.push([o, tulis(v)]); return; } letak[o] = n; tambah(`${o} 0 obj\n${tulis(v)}\nstream\n`); tambah(isi); tambah('\nendstream\nendobj\n'); };
+  for (const b of L) {
+    const p = new Pdf(Buffer.from(b)), peta = new Map(), antre = [], hal = new Set(p.hal.map(h => h.acu.o)); for (const h of p.hal) peta.set(h.acu.o, no++);
+    const salin = v => { if (v instanceof Acu) { if (!peta.has(v.o)) { const x = p.objek(v.o); if (!x || x.v instanceof Map && x.v.get('Type')?.n === 'Page') return M('null'); peta.set(v.o, no++); antre.push([v.o, x]); } return new Acu(peta.get(v.o), 0); } return Array.isArray(v) ? v.map(salin) : v instanceof Map ? new Map([...v].map(([k, x]) => [k, salin(x)])) : v; };
+    for (const h of p.hal) { const d = new Map(); for (const [k, v] of h.d) if (!['Parent', 'StructParents', 'Metadata', 'PieceInfo', 'Thumb', 'B'].includes(k)) d.set(k, salin(v)); for (const k of ['Resources', 'MediaBox', 'CropBox', 'Rotate']) if (!d.has(k) && h.w[k] !== undefined) d.set(k, salin(h.w[k])); d.set('Parent', new Acu(2, 0)); kids.push(new Acu(peta.get(h.acu.o), 0)); objek(peta.get(h.acu.o), d); }
+    while (antre.length) { const [o, x] = antre.shift(); if (!x.isi) { objek(peta.get(o), salin(x.v)); continue; } let d = p.b.subarray(x.isi[0], x.isi[0] + x.isi[1]); const v = new Map(x.v); v.delete('Length'); if (!v.has('Filter') && d.length > 120) { d = zlib.deflateSync(d); v.set('Filter', N('FlateDecode')); v.delete('DecodeParms'); } const w = salin(v); w.set('Length', M(d.length)); objek(peta.get(o), w, d); }
+  }
+  objek(1, new Map([['Type', N('Catalog')], ['Pages', new Acu(2, 0)]])); objek(2, new Map([['Type', N('Pages')], ['Kids', kids], ['Count', M(kids.length)]]));
+  // objek tanpa isi dikumpulkan dalam wadah terkempis supaya ringan
+  const di = []; for (let i = 0; i < polos.length; i += 200) { const G = polos.slice(i, i + 200); let a = '', s = ''; for (const [o, t] of G) { a += `${o} ${s.length} `; s += t + '\n'; } const d = zlib.deflateSync(Buffer.from(a + '\n' + s)), w = no++; G.forEach(([o], j) => { di[o] = [w, j]; }); objek(w, new Map([['Type', N('ObjStm')], ['N', M(G.length)], ['First', M(a.length + 1)], ['Filter', N('FlateDecode')], ['Length', M(d.length)]]), d); }
+  const x = no++, awal = n; letak[x] = n; const T = Buffer.alloc((x + 1) * 7); for (let o = 0; o <= x; o++) { const q = o * 7; if (di[o]) { T[q] = 2; T.writeUInt32BE(di[o][0], q + 1); T.writeUInt16BE(di[o][1], q + 5); } else if (letak[o] !== undefined) { T[q] = 1; T.writeUInt32BE(letak[o], q + 1); } }
+  const d = zlib.deflateSync(T); tambah(`${x} 0 obj\n${tulis(new Map([['Type', N('XRef')], ['Size', M(x + 1)], ['W', [M(1), M(4), M(2)]], ['Root', new Acu(1, 0)], ['Filter', N('FlateDecode')], ['Length', M(d.length)]]))}\nstream\n`); tambah(d); tambah(`\nendstream\nendobj\nstartxref\n${awal}\n%%EOF\n`); return Buffer.concat(O);
+}
+window.Tempel = { gabung, info: b => info(Buffer.from(b)), tempel: (b, t) => tempel(Buffer.from(b), t) };
 })();
