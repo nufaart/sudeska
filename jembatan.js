@@ -130,14 +130,14 @@ window.aplikasi = {
   // Database perhutanan sosial: salinan di browser, digabung per baris dengan _database.json di MEGA kantor supaya dua admin tidak saling menimpa.
   basis: {
     ambil: async () => { const lokal = await ambil('umum', 'basis') || []; if (!sambung()) return { lokal, awan: null }; try { return { lokal, awan: (await M(() => S.ambilKode('_database'))())?.L || [] }; } catch (e) { return { lokal, awan: null, galat: e.message }; } },
-    simpan: async (L, gabung) => { L = JSON.parse(JSON.stringify(L)); await taruh('umum', 'basis', L); if (!sambung()) return { L, awan: false }; try { await M(async () => { L = gabung(L, (await S.ambilKode('_database'))?.L || []); await S.kirimKode('_database', { v: 1, waktu: Date.now(), L }); })(); await taruh('umum', 'basis', L); return { L, awan: true }; } catch (e) { return { L, awan: false, galat: e.message }; } },
+    simpan: async (L, gabung) => { L = JSON.parse(JSON.stringify(L)); await taruh('umum', 'basis', L); if (!sambung()) return { L, awan: false }; try { await M(async () => { L = await S.padukanBaris('_database', L); })(); await taruh('umum', 'basis', L); return { L, awan: true }; } catch (e) { return { L, awan: false, galat: e.message }; } },
     tanya: async n => tanya(`Hapus ${n} dari Database?`, 'Data dan batas arealnya dihapus dari Database. Dokumen Sudeska tidak ikut terhapus.', [['', 'Batal'], ['ya', 'Hapus', 1]])
   },
   // Referensi naskah: sumbernya satu, di MEGA kantor. Pelaksana membaca salinan yang ikut di folder ringkasan dokumennya.
   referensi: {
     ambil: async () => { const lokal = await ambil('umum', 'referensi') || []; if (PET) try { const L = await M(() => S.referensi())(); if (L) await taruh('umum', 'referensi', L); return { lokal: L || lokal, awan: null }; } catch (e) { return { lokal, awan: null, galat: e.message }; }
       if (!sambung()) return { lokal, awan: null }; try { const L = (await M(() => S.ambilKode('_referensi'))())?.L || []; await taruh('umum', 'referensi', L); return { lokal: L, awan: L }; } catch (e) { return { lokal, awan: null, galat: e.message }; } },
-    simpan: async (L, gabung) => { if (PET || !sambung()) return { L, awan: false }; try { await M(async () => { L = gabung(L, (await S.ambilKode('_referensi'))?.L || []); await S.kirimKode('_referensi', { v: 1, waktu: Date.now(), L }); })(); await taruh('umum', 'referensi', L); return { L, awan: true }; } catch (e) { return { L, awan: false, galat: e.message }; } },
+    simpan: async (L, gabung) => { if (PET || !sambung()) return { L, awan: false }; try { await M(async () => { L = await S.padukanBaris('_referensi', L); })(); await taruh('umum', 'referensi', L); return { L, awan: true }; } catch (e) { return { L, awan: false, galat: e.message }; } },
     tanya: async n => tanya(`Hapus referensi ${n}?`, 'Semua pengguna kembali memakai referensi sebelumnya atau susunan bawaan. Dokumen yang sudah dinaikkan dengan referensi ini tidak bisa menyusun ulang naskahnya, jadi unduh dulu kalau masih diperlukan.', [['', 'Batal'], ['ya', 'Hapus', 1]])
   },
   qr, siapQr, keluar: () => AK.keluar(), ketMega: AK.ketMega || '', peran: AK.peran, akun: { kini: async () => ({ nama: nama(), email: AK.email }), buka: async () => bukaAkun() }, pembaruan: { info: async () => ({ versi: 'web' }), buka: async () => {} },

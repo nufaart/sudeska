@@ -8,10 +8,12 @@ const normal = n => String(n || '').replace(/[\\/:*?"<>|\u0000-\u001F]/g, ' ').r
 // Hanya server MEGA yang boleh dihubungi. Isi berkas sudah dienkripsi megajs, dan alamat server berkasnya selalu dipaksa https.
 const ambil = (u, o) => { const a = new URL(typeof u === 'string' ? u : u.url); if (!/(^|\.)mega\.(co\.nz|nz|io)$/.test(a.hostname)) throw new Error('Alamat ditolak: ' + a.hostname); if (a.protocol === 'http:') a.protocol = 'https:'; return fetch(a, o); };
 const batas = (p, ms, t) => { let j; return Promise.race([p, new Promise((_, g) => { j = setTimeout(() => g(new Error(t)), ms); })]).finally(() => clearTimeout(j)); };
-const jelaskan = e => {
-  const m = String(e?.message || e);
+const tiada = e => /-9\b|ENOENT/.test(String(e?.message || e)), sibuk = e => /-3\b|EAGAIN|-4\b|ERATELIMIT|-6\b|ETOOMANY|sedang sibuk/.test(String(e?.message || e)), tid = ms => new Promise(r => setTimeout(r, ms));
+const jelaskan = (e, masuk) => {
+  const m = String(e?.message || e); if (e?.kode) return e;
   if (/-26\b|EMFAREQUIRED|second factor/i.test(m)) return Object.assign(new Error('Akun ini memakai verifikasi 2 langkah. Isi kode 6 angka.'), { kode: '2fa' });
-  if (/-9\b|ENOENT|-8\b|EKEY|Wrong password|incorrect/i.test(m)) return new Error('Email atau kata sandi MEGA salah.');
+  if (masuk && /-9\b|ENOENT|-8\b|EKEY|Wrong password|incorrect/i.test(m)) return new Error('Email atau kata sandi MEGA salah.');
+  if (tiada(e)) return new Error('Data ini baru saja diubah atau dihapus dari komputer lain. Coba lagi.');
   if (/-15\b|ESID/.test(m)) return Object.assign(new Error('Sambungan ke MEGA kantor sudah berakhir. Hubungkan lagi.'), { kode: 'putus' });
   if (/-16\b|EBLOCKED/.test(m)) return new Error('Akun MEGA ini diblokir.');
   if (/-17\b|EOVERQUOTA/.test(m)) return new Error('Kuota MEGA akun ini habis.');
@@ -49,6 +51,27 @@ async function segelPdk(link, rahasia, kode) {
   return { v: 1, iv: b64(iv), isi: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, tk(link)))) };
 }
 
+// ---------- penggabungan isi berkas bersama ----------
+// Beberapa komputer bisa menulis berkas yang sama pada saat bersamaan. Hasil gabungan tidak bergantung urutan, jadi salinan mana pun yang lebih dulu dibaca, akhirnya sama.
+const runut = v => Array.isArray(v) ? v.map(runut) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, runut(v[k])])) : v, teksR = v => JSON.stringify(runut(v)) || '';
+const lebihBaru = (a, b, w) => { const x = +a[w] || 0, y = +b[w] || 0; return x !== y ? x > y : teksR(a) >= teksR(b); };
+const petaBaru = (A = {}, B = {}, f) => { const O = { ...A }; for (const [k, b] of Object.entries(B || {})) O[k] = O[k] ? f(O[k], b) : b; return O; };
+const satuDesk = (a, b) => lebihBaru(a, b, 'ts') ? a : b;
+function satuPutusan(a, b) {
+  const M = new Map; for (const { riwayat, ...x } of [a, b]) for (const q of [x, ...(riwayat || [])]) { const k = [q.ts, q.status, q.oleh].join('|'), l = M.get(k); if (!l || teksR(q) > teksR(l)) M.set(k, q); }
+  const [x, ...R] = [...M.values()].sort((p, q) => lebihBaru(p, q, 'ts') ? -1 : 1); return { ...x, riwayat: R.reverse() };
+}
+const satuPesan = (A, B) => { const M = new Map; for (const p of [...(A || []), ...(B || [])]) { const k = p.id || p.ts + '|' + p.teks, l = M.get(k); if (!l || teksR(p) > teksR(l)) M.set(k, p); } return [...M.values()].sort((a, b) => a.ts - b.ts || (String(a.id) < String(b.id) ? -1 : 1)).slice(-300); };
+const GABUNG = {
+  desk: (a, b) => ({ v: 1, titik: petaBaru(a.titik, b.titik, satuDesk) }),
+  putusan: (a, b) => ({ v: 1, titik: petaBaru(a.titik, b.titik, satuPutusan), ...(a.pesan || b.pesan ? { pesan: satuPesan(a.pesan, b.pesan) } : {}) }),
+  baris: (a, b) => { const M = new Map; for (const r of [...(a.L || []), ...(b.L || [])]) if (r && typeof r.id === 'string') { const l = M.get(r.id); if (!l || !lebihBaru(l, r, 'ubah')) M.set(r.id, r); } return { v: 1, L: [...M.values()].sort((x, y) => x.id < y.id ? -1 : 1) }; }
+};
+const awal = L => L.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0) || (String(a.nodeId) < String(b.nodeId) ? -1 : 1))[0] || null; // yang lebih dulu dibuat di server
+const REBUT = 1600; // waktu berkas di server dibulatkan ke detik, jadi pemeriksaan siapa yang lebih dulu perlu jeda lebih dari satu detik
+// Mengerjakan beberapa unduhan sekaligus, hasilnya tetap urut.
+const serentak = async (L, f, n = 6) => { const H = Array(L.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, L.length) }, async () => { while (i < L.length) { const k = i++; H[k] = await f(L[k], k); } })); return H; };
+
 class Space {
   constructor({ buat, dariSesi } = {}) { Object.assign(this, { st: null, email: '', buat: buat || (o => new mega.Storage(o)), dariSesi: dariSesi || (j => mega.Storage.fromJSON(j)) }); }
   // Sesi disimpan di tab ini, atau di browser ini kalau pengguna memilih tetap masuk. Kata sandi hanya diingat di memori halaman, untuk menyegel undangan.
@@ -57,7 +80,7 @@ class Space {
   info() { return { terhubung: !!this.st, tersimpan: !this.st && !!this.sesi, email: this.email || this.sesi?.email || '' }; }
   lupa() { try { this.st?.close?.(); } catch {} this.st = null; this.email = ''; this.#sandi = ''; }
   keluar() { this.lupa(); sessionStorage.removeItem(SESI); localStorage.removeItem(SESI); }
-  async buka(o) { const st = this.buat({ ...o, keepalive: false, fetch: ambil }); try { await batas(st.ready, 45000, 'timeout'); return st; } catch (e) { try { st.close?.(); } catch {} throw jelaskan(e); } }
+  async buka(o) { const st = this.buat({ ...o, keepalive: false, fetch: ambil }); try { await batas(st.ready, 45000, 'timeout'); return st; } catch (e) { try { st.close?.(); } catch {} throw jelaskan(e, true); } }
   async masuk({ email, sandi, kode, ingat, tetap }) {
     email = String(email || '').trim(); if (!email || !sandi) throw new Error('Isi email dan kata sandi MEGA.');
     const st = await this.buka({ email, password: String(sandi), ...(kode ? { secondFactorCode: String(kode).trim() } : {}) });
@@ -74,15 +97,58 @@ class Space {
   async master(buat) {
     const st = await this.sambung();
     try { await batas(Promise.resolve(st.reload(true)), 60000, 'timeout'); } catch (e) { const x = jelaskan(e); if (x.kode === 'putus') this.keluar(); throw x; }
-    return (st.root?.children || []).find(n => n.directory && n.name === MASTER) || (buat ? st.mkdir(MASTER) : null);
+    return this.anak(st.root, MASTER, true) || (buat ? this.folderTunggal(null, MASTER) : null);
   }
-  anak(f, nama, folder = false) { return (f?.children || []).find(n => !!n.directory === folder && n.name === nama); }
-  async baca(f, nama) { const n = this.anak(f, nama); if (!n) return null; let b; try { b = await batas(n.downloadBuffer(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } try { return JSON.parse(new TextDecoder().decode(b)); } catch { throw new Error(`Berkas ${nama} di room ini rusak.`); } }
-  async tulis(f, nama, isi) {
-    const lama = (f.children || []).filter(n => !n.directory && n.name === nama), b = tk(JSON.stringify(isi)), u = f.upload({ name: nama, size: b.length }, b);
-    try { await batas(new Promise((ok, g) => { u.on('error', g); u.complete.then(ok, g); }), 90000, 'timeout'); } catch (e) { throw jelaskan(e); }
-    for (const n of lama) try { await n.delete(true); } catch {}
+  // Salinan kembar bisa ada sebentar saat dua komputer menulis bersamaan. Folder: yang paling dulu dibuat; berkas: yang terbaru.
+  kembar(f, nama, folder = false) { return (f?.children || []).filter(n => !!n.directory === folder && n.name === nama); }
+  anak(f, nama, folder = false) { const L = this.kembar(f, nama, folder); return folder ? awal(L) : L.reduce((a, b) => a && (a.timestamp || 0) > (b.timestamp || 0) ? a : b, null); }
+  async segar(f) { await this.master(); const c = n => { if (n.nodeId === f.nodeId) return n; for (const x of n.children || []) { const h = x.directory && c(x); if (h) return h; } return null; }; const h = c(this.st.root); if (!h) throw new Error('Folder ini baru saja dihapus dari MEGA kantor.'); return h; }
+  // Membuat folder yang hanya boleh ada satu. Kalau komputer lain membuatnya lebih dulu, folder itu yang dipakai.
+  async folderTunggal(induk, nama, isi) {
+    let k, t = null; try { k = await (induk ? induk.mkdir(nama) : this.st.mkdir(nama)); if (isi) t = await this.kirim(k, ...isi); await tid(REBUT); await this.st.reload(true); } catch (e) { throw jelaskan(e); }
+    const p = induk ? await this.segar(induk) : this.st.root, a = this.anak(p, nama, true); if (a && a.nodeId !== k.nodeId) { const m = this.kembar(p, nama, true).find(x => x.nodeId === k.nodeId); if (m && !(m.children || []).some(x => x.nodeId !== t?.nodeId)) try { await m.delete(true); } catch {} } return a || k;
   }
+  async isi(n, nama) { let b; for (let i = 0; ; i++) try { b = await batas(n.downloadBuffer(), 45000, 'timeout'); break; } catch (e) { if (!sibuk(e) || i > 2) throw e; await tid(600 * 2 ** i * (.5 + Math.random())); } try { return JSON.parse(new TextDecoder().decode(b)); } catch { throw new Error(`Berkas ${nama} di room ini rusak.`); } }
+  // Berkas bisa diganti komputer lain di antara membaca daftar dan mengunduhnya. Daftarnya dibaca ulang, lalu dicoba lagi.
+  async baca(f, nama) {
+    for (let i = 0; ; i++) { const n = this.anak(f, nama); if (!n) return null; try { return await this.isi(n, nama); } catch (e) { if (!tiada(e) || i > 4) throw jelaskan(e); await tid(150 * (i + 1) * Math.random()); f = await this.segar(f); } }
+  }
+  async kirim(f, nama, isi) {
+    const b = tk(JSON.stringify(isi)); for (let i = 0; ; i++) try { const u = f.upload({ name: nama, size: b.length }, b); return await batas(new Promise((ok, g) => { u.on('error', g); u.complete.then(ok, g); }), 90000, 'timeout'); } catch (e) { if (!sibuk(e) || i > 2) throw jelaskan(e); await tid(600 * 2 ** i * (.5 + Math.random())); }
+  }
+  async buang(L) { await serentak(L, async n => { for (let i = 0; i < 3; i++) try { return await n.delete(true); } catch (e) { if (tiada(e)) return; await tid(300 * (i + 1)); } }); }
+  async tulis(f, nama, isi) { const lama = this.kembar(f, nama); await this.kirim(f, nama, isi); await this.buang(lama); }
+  // Untuk berkas yang tidak bisa digabung: yang lebih dulu sampai di server yang berlaku. false berarti didahului komputer lain, dan tulisan sendiri sudah ditarik.
+  async rebut(f, nama, isi) {
+    const lama = this.kembar(f, nama), k = await this.kirim(f, nama, isi); await this.buang(lama); await tid(REBUT);
+    const g = await this.segar(f), L = this.kembar(g, nama).filter(n => !lama.some(x => x.nodeId === n.nodeId)), a = awal(L); if (!a || a.nodeId === k.nodeId) return true; await this.buang(L.filter(n => n.nodeId === k.nodeId)); return false;
+  }
+  // Untuk berkas bersama: baca semua salinan, gabungkan dengan perubahan ini, tulis, lalu hapus salinan yang isinya sudah termuat.
+  // Karena yang dihapus hanya yang sudah termuat di salinan lain, perubahan orang lain tidak pernah hilang. Salinan kembar dirapikan di belakang.
+  padukan(cariF, nama, gabung, ubah) { const j = this.antre || Promise.resolve(), p = j.then(() => this.#padukan(cariF, nama, gabung, ubah)); this.antre = p.catch(() => {}); return p; }
+  async #salinan(f, nama, gabung) { const N = this.kembar(f, nama); let I; try { I = await serentak(N, n => this.isi(n, nama)); } catch (e) { if (tiada(e)) return null; throw jelaskan(e); } return { N, I, kini: I.reduce((a, b) => gabung(a, b), gabung({}, {})) }; }
+  async #padukan(cariF, nama, gabung, ubah) {
+    let f = await cariF();
+    for (let i = 0; i < 12; i++) {
+      if (i) { await tid(Math.min(3000, 200 * 1.5 ** i) * Math.random()); f = await this.segar(f); }
+      const s = await this.#salinan(f, nama, gabung); if (!s) continue; const jadi = gabung(s.kini, ubah(s.kini)), t = teksR(jadi);
+      if (!s.I.some(x => teksR(gabung(x, {})) === t)) { await this.kirim(f, nama, { ...jadi, diubah: Date.now() }); await this.buang(s.N); }
+      this.rapikan(f, nama, gabung); return jadi;
+    }
+    throw new Error('Terlalu banyak komputer menyimpan bersamaan. Tunggu sebentar, lalu coba lagi.');
+  }
+  // Menyisakan satu salinan, karena HP hanya membaca satu. Yang disimpan selalu yang memuat semuanya; kalau ada beberapa yang sama, semua komputer memilih salinan yang sama.
+  rapikan(f, nama, gabung) {
+    const k = f.nodeId + '/' + nama, R = this.rapi ||= new Map; if (R.has(k)) { R.get(k).lagi = true; return; } const o = { lagi: false };
+    o.p = (async () => {
+      for (let i = 0; i < 12; i++) {
+        await tid((800 + 700 * i) * (.4 + Math.random())); o.lagi = false; const g = await this.segar(f); if (this.kembar(g, nama).length < 2) { if (o.lagi) continue; return; }
+        const s = await this.#salinan(g, nama, gabung); if (!s) continue; const t = teksR(s.kini), sama = s.N.filter((_, k) => teksR(gabung(s.I[k], {})) === t).sort((a, b) => String(a.nodeId) < String(b.nodeId) ? -1 : 1);
+        if (!sama.length) await this.kirim(g, nama, { ...s.kini, diubah: Date.now() }); await this.buang(s.N.filter(n => n !== sama[0]));
+      }
+    })().catch(() => {}).finally(() => R.delete(k)); R.set(k, o);
+  }
+  async bacaSemua(f, nama, gabung) { for (let i = 0; ; i++) try { const I = []; for (const n of this.kembar(f, nama)) I.push(await this.isi(n, nama)); return I.length ? I.reduce((a, b) => gabung(a, b), gabung({}, {})) : null; } catch (e) { if (!tiada(e) || i > 4) throw jelaskan(e); await tid(150 * (i + 1) * Math.random()); f = await this.segar(f); } }
   async room(nama) { const f = this.anak(await this.master(), normal(nama), true); if (!f) throw new Error(`Room ${normal(nama)} tidak ada di MEGA kantor.`); return f; }
   async daftar() {
     const m = await this.master(); return (m?.children || []).filter(n => n.directory && n.name && !n.name.startsWith('_')).map(n => ({ nama: n.name, rencana: !!this.anak(n, '_tr_rencana.json'), hp: (n.children || []).filter(x => /^_tr_progres_.+\.json$/.test(x.name)).length, undangan: !!this.anak(n, '_undangan.json') })).filter(r => r.rencana).sort((a, b) => a.nama.localeCompare(b.nama));
@@ -104,18 +170,19 @@ class Space {
     const versi = Math.max(Date.now(), (lama?.versi || 0) + 1);
     const r = { kelonggaranArah: 15, ...lama, alasan: ALASAN, ...isi, project: { ...lama?.project, ...isi.project }, v: 1, versi, terbit: versi, oleh: this.email, terkunci: null, kelompok: [],
       riwayat: [...(lama?.riwayat || []), { versi, ts: versi, oleh: this.email, titik: isi.titik.length, buffer: isi.buffer_m }] };
-    try { f ||= await this.st.mkdir({ name: nama, target: m }); } catch (e) { throw jelaskan(e); }
+    const dipakai = () => Object.assign(new Error(`Room ${nama} baru saja dipakai dari komputer lain. Pakai nama lain.`), { kode: 'ada' });
+    f ||= await this.folderTunggal(m, nama); if (baru && this.anak(f, '_tr_rencana.json')) throw dipakai();
+    if (!await this.rebut(f, '_tr_rencana.json', r)) throw baru ? dipakai() : Object.assign(new Error('Rencana di room ini baru saja diubah dari komputer lain. Buka lagi dokumen itu dari Supervisi, Pemantauan, sebelum menerbitkan.'), { kode: 'beda' });
     if (!this.anak(f, '_tipe.json')) await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: versi, oleh: this.email });
-    await this.tulis(f, '_tr_rencana.json', r);
     return { room: nama, versi };
   }
   // ---------- ringkasan untuk akun pelaksana ----------
   // Folder room tidak pernah dibagikan, karena _undangan.json di dalamnya membuka akses penuh ke akun MEGA. Pelaksana hanya mendapat tautan baca ke folder terpisah berisi ringkasan.json.
-  async folderPantau(nama, buat) { const r = this.st.root, m = this.anak(r, PANTAU, true) || (buat ? await this.st.mkdir(PANTAU) : null); return m && (this.anak(m, normal(nama), true) || (buat ? await m.mkdir(normal(nama)) : null)); }
+  async folderPantau(nama, buat) { const r = this.st.root, m = this.anak(r, PANTAU, true) || (buat ? await this.folderTunggal(null, PANTAU) : null); return m && (this.anak(m, normal(nama), true) || (buat ? await this.folderTunggal(m, normal(nama)) : null)); }
   async tulisRingkas(f, nama, r, pantau) { const { oleh, riwayat, ...x } = r; await this.tulis(f, 'ringkasan.json', { v: 1, room: normal(nama), waktu: Date.now(), rencana: { ...x, riwayat: (riwayat || []).map(q => ({ versi: q.versi, ts: q.ts })) }, pantau }); try { await this.sebarReferensi(f); } catch { /* dicoba lagi saat sinkron berikutnya */ } }
   // Referensi naskah untuk pelaksana: hanya naskah RPB dan dasar peraturan, ditulis ulang kalau isinya berubah.
   async sebarReferensi(f) {
-    const r = this.anak(this.st.root, KODE, true), j = r && await this.baca(r, '_referensi.json'); if (!j) return;
+    const r = this.anak(this.st.root, KODE, true), j = r && await this.bacaSemua(r, '_referensi.json', GABUNG.baris); if (!j) return;
     const L = (j.L || []).filter(x => ['surat', 'dasar'].includes(x.k) && !x.hapus), w = Math.max(0, ...(j.L || []).map(x => +x.ubah || 0)), n = `referensi-${w}.json`; if (this.anak(f, n)) return;
     await this.tulis(f, n, { v: 1, L }); for (const x of (f.children || []).filter(x => !x.directory && /^referensi-\d+\.json$/.test(x.name) && x.name !== n)) try { await x.delete(true); } catch {}
   }
@@ -124,10 +191,11 @@ class Space {
   async cabut(nama) { await this.master(); const f = await this.folderPantau(nama); if (f) try { await batas(f.unshare(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } return !!f; }
   async hitung(nama) {
     const f = await this.room(nama), r = await this.baca(f, '_tr_rencana.json'); if (!r) throw new Error('Room ini belum punya rencana supervisi.');
-    const kep = await this.baca(f, '_tr_keputusan.json') || { titik: {} }, hp = []; let gagal = 0;
-    for (const n of f.children.filter(x => !x.directory && /^_tr_progres_.+\.json$/.test(x.name))) try { const j = await this.baca(f, n.name); if (j?.id) hp.push(j); } catch { gagal++; }
+    for (const [n, g] of [['_tr_keputusan.json', GABUNG.putusan], ['_tr_desk.json', GABUNG.desk]]) if (this.kembar(f, n).length > 1) this.rapikan(f, n, g);
+    const kep = await this.bacaSemua(f, '_tr_keputusan.json', GABUNG.putusan) || { titik: {} }, hp = []; let gagal = 0;
+    for (const j of await serentak([...new Set(f.children.filter(x => !x.directory && /^_tr_progres_.+\.json$/.test(x.name)).map(x => x.name))], n => this.baca(f, n).catch(() => (gagal++, null)))) if (j?.id) hp.push(j);
     const g = L.potongSetelahKunci(L.gabungProgres(hp), r.terkunci), gbr = [];
-    for (const d of f.children.filter(x => x.directory)) try { for (const x of (await this.baca(d, '_indeks.json'))?.foto || []) if (x.th && x.ts) gbr.push(x); } catch {}
+    for (const j of await serentak(f.children.filter(x => x.directory), d => this.baca(d, '_indeks.json').catch(() => null))) for (const x of Array.isArray(j?.foto) ? j.foto : []) if (x.th && x.ts) gbr.push(x);
     const samaNama = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
     const titik = {};
     for (const t of r.titik) {
@@ -144,7 +212,7 @@ class Space {
         ...(u ? { jarak: u.jarak, akurasi: u.akurasi, lat: u.lat, lon: u.lon, waktu: u.waktu, oleh: u.oleh, ket: u.ket || '', th: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(th || '') ? th : '' } : {}) };
     }
     const teksP = (p, dari) => ({ id: String(p.id || ''), pal: String(p.pal || ''), teks: String(p.teks || '').slice(0, 500), ts: +p.ts || 0, dari }), pesan = [...(Array.isArray(kep.pesan) ? kep.pesan : []).map(p => teksP(p, '')), ...hp.flatMap(h => (Array.isArray(h.balas) ? h.balas : []).map(p => teksP(p, String(h.nama || h.id))))].filter(p => p.teks).sort((a, b) => a.ts - b.ts).slice(-300);
-    const desk = Object.fromEntries(Object.entries((await this.baca(f, '_tr_desk.json'))?.titik || {}).map(([k, { oleh, ...x }]) => [k, x]));
+    const desk = Object.fromEntries(Object.entries((await this.bacaSemua(f, '_tr_desk.json', GABUNG.desk))?.titik || {}).map(([k, { oleh, ...x }]) => [k, x]));
     return { rencana: r, versi: r.versi, pesan, desk, terkunci: !!r.terkunci, titik, gagal, hp: hp.map(h => ({ nama: String(h.nama || h.id), ts: +h.tsSync || 0, apk: String(h.versiApk || '').slice(0, 20), baca: +h.bacaPesan || 0 })) };
   }
   // pal boleh satu nomor atau daftar nomor; untuk daftar, foto berisi {nomor: foto}
@@ -152,15 +220,12 @@ class Space {
     if (!['diterima', 'wajar', 'minta_ulang'].includes(status)) throw new Error('Keputusan tidak dikenal.');
     if (status === 'minta_ulang' && !sebab) throw new Error('Pilih dulu alasan perbaikannya.');
     const f = await this.room(nama), r = await this.baca(f, '_tr_rencana.json'); if (r?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA.');
-    const k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, T = k.titik ||= {}, ts = Date.now();
-    for (const p of [].concat(pal)) { const a = T[p]; T[p] = { status, catatan, sebab, foto: typeof foto === 'object' ? foto[p] || '' : foto, tenggat: '', oleh: this.email, ts, riwayat: [...(a?.riwayat || []), ...(a ? [{ status: a.status, catatan: a.catatan, sebab: a.sebab || '', foto: a.foto || '', ts: a.ts, oleh: a.oleh, tenggat: a.tenggat }] : [])] }; }
-    k.diubah = Date.now(); await this.tulis(f, '_tr_keputusan.json', k); return true;
+    await this.padukan(async () => f, '_tr_keputusan.json', GABUNG.putusan, k => ({ titik: Object.fromEntries([].concat(pal).map(p => [p, { status, catatan, sebab, foto: typeof foto === 'object' ? foto[p] || '' : foto, tenggat: '', oleh: this.email, ts: Math.max(Date.now(), (k.titik[p]?.ts || 0) + 1) }])) })); return true;
   }
   // Penilaian desk per titik. Berkasnya terpisah supaya tidak bertabrakan dengan keputusan; per titik yang terakhir diisi yang berlaku.
   async nilai(nama, L) {
     const f = await this.room(nama); if ((await this.baca(f, '_tr_rencana.json'))?.terkunci) throw new Error('Rencana di room ini dikunci untuk BA.');
-    const k = await this.baca(f, '_tr_desk.json') || { v: 1, titik: {} }; for (const [pal, n] of Object.entries(L)) if (!(k.titik[pal]?.ts > n.ts)) k.titik[pal] = { v: n.v, c: n.c || '', f: n.f || '', ts: n.ts, oleh: this.email };
-    k.diubah = Date.now(); await this.tulis(f, '_tr_desk.json', k); return true;
+    await this.padukan(async () => f, '_tr_desk.json', GABUNG.desk, () => ({ titik: Object.fromEntries(Object.entries(L).map(([pal, n]) => [pal, { v: n.v, c: n.c || '', f: n.f || '', ts: n.ts, oleh: this.email }])) })); return true;
   }
   // Foto ukuran penuh dicari dari waktu potret dan nama pelaksananya di indeks tiap folder.
   async fotoAsli(nama, waktu, oleh) {
@@ -172,24 +237,26 @@ class Space {
   // Pesan kantor ikut di berkas keputusan supaya HP mengambilnya sekaligus. Balasan pelaksana ada di laporan HP masing-masing.
   async pesan(nama, { pal = '', teks }) {
     teks = String(teks || '').trim().slice(0, 500); if (!teks) throw new Error('Pesannya masih kosong.');
-    const f = await this.room(nama), k = await this.baca(f, '_tr_keputusan.json') || { v: 1, titik: {} }, p = { id: 'k' + Date.now().toString(36) + acak(2).join(''), pal: String(pal), teks, ts: Date.now(), oleh: this.email };
-    k.pesan = [...(k.pesan || []), p].slice(-300); k.diubah = p.ts; await this.tulis(f, '_tr_keputusan.json', k); return { id: p.id, pal: p.pal, teks, ts: p.ts, dari: '' };
+    const f = await this.room(nama), p = { id: 'k' + Date.now().toString(36) + acak(2).join(''), pal: String(pal), teks, ts: Date.now(), oleh: this.email };
+    await this.padukan(async () => f, '_tr_keputusan.json', GABUNG.putusan, () => ({ titik: {}, pesan: [p] })); return { id: p.id, pal: p.pal, teks, ts: p.ts, dari: '' };
   }
   qr(u) { try { const q = qrcode(0, 'M'); q.addData(u.linkQr); q.make(); return q.createDataURL(4, 8); } catch { return ''; } }
   async undangan(nama) { const u = await this.baca(await this.room(nama), '_undangan.json'); return u?.link && u.kode ? { ...u, qr: this.qr(u) } : null; }
   // Undangan memuat akses akun MEGA yang disegel, jadi kata sandi diperiksa dulu lalu langsung dilupakan.
-  async undang(nama, sandi, kode2) {
+  async undang(nama, sandi, kode2, pertama) {
     const f = await this.room(nama); if (!sandi) throw new Error('Isi kata sandi MEGA.');
     if (kode2) throw new Error('Akun dengan verifikasi 2 langkah tidak bisa dipakai pelaksana.');
     const st = await this.buka({ email: this.email, password: String(sandi) }); try { st.close?.(); } catch {}
-    const lama = await this.baca(f, '_undangan.json').catch(() => null), u = await this.pendekkan(await segel(f.name, this.email, String(sandi)), lama?.pendek); await this.tulis(await this.room(nama), '_undangan.json', u); return { ...u, qr: this.qr(u) };
+    const lama = await this.baca(f, '_undangan.json').catch(() => null), u = await this.pendekkan(await segel(f.name, this.email, String(sandi)), lama?.pendek); const g = await this.room(nama);
+    if (!pertama) await this.tulis(g, '_undangan.json', u); else if (!await this.rebut(g, '_undangan.json', u)) return this.undangan(nama); // orang lain lebih dulu membuatnya: kodenya harus sama
+    return { ...u, qr: this.qr(u) };
   }
   // Link pendek baru dipakai kalau folder milik akun ini sudah dicatat di tautan.json; selain itu undangan memakai link panjang.
   async statusPendek() {
     if (this.pdk?.aktif) return this.pdk; const r = await fetch('tautan.json', { cache: 'no-cache' }), j = r.ok ? await r.json() : {};
     await this.master(); const f = this.anak(this.st.root, TAUTAN, true); return this.pdk = { aktif: !!(j.folder && f && await batas(f.link(), 45000, 'timeout') === j.folder) };
   }
-  async folderPendek() { await this.master(true); try { const f = this.anak(this.st.root, TAUTAN, true) || await this.st.mkdir(TAUTAN); return await batas(f.link(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } }
+  async folderPendek() { await this.master(true); try { const f = this.anak(this.st.root, TAUTAN, true) || await this.folderTunggal(null, TAUTAN); return await batas(f.link(), 45000, 'timeout'); } catch (e) { throw jelaskan(e); } }
   async pendekkan(u, pendek) {
     try {
       if (!(await this.statusPendek()).aktif) return u; const f = this.anak(this.st.root, TAUTAN, true), panjang = u.panjang || u.link;
@@ -200,11 +267,15 @@ class Space {
   }
   // Room dan undangan untuk satu Insker. Nama yang sudah dipakai Insker lain diberi angka di belakangnya.
   async siapkan({ room, id, ada }) {
-    const m = await this.master(true), dasar = normal(room); if (!dasar) throw new Error('Nama room belum diisi.'); let f, nama = dasar;
-    for (let i = 1; ; i++) { if (i > 1) nama = `${dasar.slice(0, 36).trim()} ${i}`; f = this.anak(m, nama, true); if (ada || !f || !f.children?.length || (await this.baca(f, '_tipe.json'))?.insker === id) break; }
-    if (!f && ada) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`);
-    if (!f?.children?.length) { try { f ||= await this.st.mkdir({ name: nama, target: m }); } catch (e) { throw jelaskan(e); } await this.tulis(f, '_tipe.json', { tipe: 'sudeska', dibuat: Date.now(), oleh: this.email, insker: id }); }
-    let u = await this.baca(f, '_undangan.json'); if (!(u?.kode && String(u.panjang || u.link).startsWith(URL_HP + '#'))) u = await this.undang(nama, await this.sandiKu(m)); else if (!u.pendek) { const p = await this.pendekkan(u); if (p.pendek) { await this.tulis(this.anak(await this.master(), nama, true), '_undangan.json', p); u = p; } }
+    let m = await this.master(true), f, nama; const dasar = normal(room); if (!dasar) throw new Error('Nama room belum diisi.');
+    for (let i = 1; i < 60; i++) {
+      nama = i > 1 ? `${dasar.slice(0, 36).trim()} ${i}` : dasar; f = this.anak(m, nama, true); if (ada && f) break;
+      if (ada) throw new Error(`Room ${nama} tidak ada lagi di MEGA kantor.`); if (f?.children?.length) { if ((await this.baca(f, '_tipe.json'))?.insker === id) break; f = null; continue; }
+      const tp = { tipe: 'sudeska', dibuat: Date.now(), oleh: this.email, insker: id }; if (f) await this.rebut(f, '_tipe.json', tp); else await this.folderTunggal(m, nama, ['_tipe.json', tp]);
+      m = await this.master(); f = this.anak(m, nama, true); const T = this.kembar(f, '_tipe.json'), a = awal([...T]); if (a && (await this.isi(a, '_tipe.json').catch(() => null))?.insker === id) { await this.buang(T.filter(n => n !== a)); break; } f = null; // didahului Insker lain
+    }
+    if (!f) throw new Error(`Nama room ${dasar} sudah terlalu banyak dipakai. Ganti nama roomnya.`);
+    let u = await this.baca(f, '_undangan.json'); if (!(u?.kode && String(u.panjang || u.link).startsWith(URL_HP + '#'))) u = await this.undang(nama, await this.sandiKu(m), '', true); else if (!u.pendek) { const p = await this.pendekkan(u); if (p.pendek) { await this.tulis(this.anak(await this.master(), nama, true), '_undangan.json', p); u = p; } }
     return { room: nama, link: u.link, kode: u.kode };
   }
   // Setelah halaman dimuat ulang, kata sandi diambil dari undangan lain di akun MEGA yang sama, supaya tidak perlu diketik lagi.
@@ -215,9 +286,11 @@ class Space {
   }
   // ---------- kode RPB dan Insker ----------
   // Satu file per kode di folder SUDESKA_KODE akun MEGA kantor, terpisah dari folder foto pelaksana.
-  async folderKode(buat) { await this.master(); const r = this.st.root; return this.anak(r, KODE, true) || (buat ? this.st.mkdir(KODE) : null); }
-  async ambilKode(k) { const f = await this.folderKode(); return f ? this.baca(f, k + '.json') : null; }
-  async kirimKode(k, isi) { await this.tulis(await this.folderKode(true), k + '.json', isi); }
+  async folderKode(buat) { await this.master(); const r = this.st.root; return this.anak(r, KODE, true) || (buat ? this.folderTunggal(null, KODE) : null); }
+  async ambilKode(k) { const f = await this.folderKode(); return !f ? null : k[0] === '_' ? this.bacaSemua(f, k + '.json', GABUNG.baris) : this.baca(f, k + '.json'); }
+  async kirimKode(k, isi) { const f = await this.folderKode(true), n = k + '.json'; if (!this.anak(f, n)) await this.tulis(f, n, isi); else if (!await this.rebut(f, n, isi)) throw new Error(`${k} baru saja disimpan dari komputer lain. Buka lagi kodenya, lalu simpan ulang.`); }
+  // Database dan referensi: digabung per baris, yang terakhir diubah yang berlaku.
+  async padukanBaris(k, L) { return (await this.padukan(() => this.folderKode(true), k + '.json', GABUNG.baris, () => ({ L }))).L; }
 }
 // Akun pelaksana: membaca ringkasan lewat tautan baca, tanpa sambungan ke akun MEGA kantor.
 class Baca {
@@ -226,11 +299,11 @@ class Baca {
   daftar() { return this.rooms.map(r => ({ nama: r.nama })); }
   async ringkas(nama) {
     const r = this.rooms.find(x => x.nama === nama); if (!r) throw new Error('Dokumen ini tidak dibagikan ke akun Anda.');
-    try {
+    for (let i = 0; ; i++) try {
       const f = mega.File.fromURL(r.link, { api: new mega.API(false, { fetch: ambil }) }); await batas(f.loadAttributes(), 45000, 'timeout');
       const n = (f.children || []).filter(x => x.name === 'ringkasan.json').sort((a, b) => b.timestamp - a.timestamp)[0]; if (!n) throw new Error('kosong');
       const j = JSON.parse(new TextDecoder().decode(await batas(n.downloadBuffer(), 60000, 'timeout'))); if (!Array.isArray(j.rencana?.titik) || !j.pantau?.titik) throw new Error('kosong'); return j;
-    } catch (e) { if (/kosong|JSON/.test(e.message)) throw new Error('Ringkasan dokumen ini belum ada. Minta kantor menekan Sinkron.'); if (/-9\b|-11\b|-16\b|ENOENT|EACCESS|EBLOCKED/.test(e.message)) throw new Error('Akses ke dokumen ini sudah dicabut. Hubungi kantor.'); throw jelaskan(e); }
+    } catch (e) { if (i < 2 && (tiada(e) || sibuk(e) || /kosong|JSON/.test(e.message))) { await tid(700 * (i + 1)); continue; } if (/kosong|JSON/.test(e.message)) throw new Error('Ringkasan dokumen ini belum ada. Minta kantor menekan Sinkron.'); if (/-9\b|-11\b|-16\b|ENOENT|EACCESS|EBLOCKED/.test(e.message)) throw new Error('Akses ke dokumen ini sudah dicabut. Hubungi kantor.'); throw jelaskan(e); }
   }
   async rencana(nama) { return (await this.ringkas(nama)).rencana; }
   async referensi() {

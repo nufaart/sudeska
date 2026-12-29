@@ -20,8 +20,10 @@ const pertama = c => { while (Array.isArray(c?.[0])) c = c[0]; return c; };
 function jalan(c, f) { return typeof c[0] === 'number' ? f(c) : c.map(x => jalan(x, f)); }
 function ubahG(g, f) { return g.type === 'GeometryCollection' ? { type: g.type, geometries: g.geometries.map(x => ubahG(x, f)) } : { type: g.type, coordinates: jalan(g.coordinates, f) }; }
 const isiP = v => v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'object' ? JSON.stringify(v) : v;
+// Bentuk dengan koordinat bukan angka dilewati, tidak ditebak.
+const angkaSah = g => { const c = v => Array.isArray(v) && v.length > 0 && (typeof v[0] === 'object' && v[0] ? v.every(c) : v.length > 1 && Number.isFinite(v[0]) && Number.isFinite(v[1])); return g.type === 'GeometryCollection' ? Array.isArray(g.geometries) && g.geometries.length > 0 && g.geometries.every(angkaSah) : c(g.type === 'Point' ? [g.coordinates] : g.coordinates); };
 function vektor(nama, F, def, asal, epsg) {
-  F = F.filter(Boolean); const ada = F.find(f => f.geometry && (f.geometry.geometries?.length || pertama(f.geometry.coordinates)?.length)); if (!ada) return null;
+  F = (Array.isArray(F) ? F : []).filter(f => f && typeof f === 'object' && (!f.geometry || angkaSah(f.geometry))); const ada = F.find(f => f.geometry && (f.geometry.geometries?.length || pertama(f.geometry.coordinates)?.length)); if (!ada) return null;
   let z = null, f = c => [c[0], c[1]], gagal = 0;
   if (def) {
     const c = pertama(ada.geometry.coordinates || ada.geometry.geometries[0].coordinates), asli = zonaSR(def);
@@ -41,10 +43,11 @@ function dariShp(nama, a, epsg) {
 }
 function dariJson(nama, t, epsg) {
   let j; try { j = JSON.parse(t); } catch { throw new Error('Isi GeoJSON ini rusak.'); }
+  if (!j || typeof j !== 'object') throw new Error('File JSON ini bukan data spasial.');
   const F = j.type === 'FeatureCollection' ? j.features : j.type === 'Feature' ? [j] : j.type && (j.coordinates || j.geometries) ? [{ geometry: j, properties: {} }] : null; if (!Array.isArray(F)) throw new Error('File JSON ini bukan data spasial.');
   const n = j.crs?.properties?.name || '', m = /EPSG:+(\d+)$/.exec(n); let def = m ? 'EPSG:' + m[1] : 'EPSG:4326';
   if (m && !proj4.defs(def)) throw new Error(`Sistem koordinat EPSG:${m[1]} belum dikenali.`);
-  const g = F.find(f => f?.geometry)?.geometry, c = pertama(g?.coordinates || g?.geometries?.[0]?.coordinates); if (!m && c && (Math.abs(c[0]) > 180 || Math.abs(c[1]) > 90)) def = null;
+  const g = F.find(f => f?.geometry)?.geometry, c = pertama(g?.coordinates || g?.geometries?.[0]?.coordinates); if (!m && c && (Math.abs(c[0]) > 180 || Math.abs(c[1]) > 90)) { if (Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180) throw new Error('Urutan koordinat di file ini tertukar: lintang ditulis lebih dulu. GeoJSON harus bujur dulu, baru lintang.'); def = null; }
   return vektor(nama, F, def, def ? m ? def : 'WGS 84' : '', epsg);
 }
 const xml = t => { const d = new DOMParser().parseFromString(t, 'text/xml'); if (d.querySelector('parsererror')) throw new Error('Isi file ini rusak.'); return d; };
@@ -116,7 +119,7 @@ async function baca(nama, b, iring, epsg) {
     for (const p of [/\.shp$/i, /\.(geojson|json|kml|gpx)$/i, /\.tiff?$/i, /\.(png|jpe?g)$/i]) { U = F.filter(x => p.test(x.n)); if (U.length) break; }
     if (!U.length) { const t = F.find(x => /\.gdb\//i.test(x.n)) ? 'gdb' : F.map(x => ek(x.n)).find(x => TAK[x]); throw new Error(t ? `${TAK[t]} belum bisa dibaca di versi web. Simpan dulu sebagai SHP (ZIP) atau GeoJSON.` : 'ZIP ini tidak berisi data spasial yang dikenali.'); }
   }
-  const H = []; for (const x of U) { const r = await satu(x, F, epsg); if (r) H.push(r); }
+  const H = []; for (const x of U) { let r; try { r = await satu(x, F, epsg); } catch (e) { if (e instanceof Error && e.constructor === Error && !/offset|bounds|finite|invalid|unexpected|undefined|null/i.test(e.message)) throw e; throw new Error(`File ${x.n.split('/').pop()} rusak atau tidak lengkap.`); } if (r) H.push(r); }
   if (!H.length) throw new Error('Tidak ada titik, garis, atau poligon di file itu.'); return H;
 }
 window.Spasial = { baca, muat };
